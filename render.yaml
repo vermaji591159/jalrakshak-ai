@@ -19,7 +19,7 @@ services:
       - key: DEMO_MODE
         value: "true"
       - key: CORS_ORIGINS
-        value: "https://jalrakshak-ai-sandy.vercel.app,https://jalrakshak-frontend-ymzk.onrender.com,https://jalrakshak-ai-ecru.vercel.app,http://localhost:5173"
+        value: "https://jalrakshak-ai-sandy.vercel.app,http://localhost:5173"
       # Optional Gemma 4 AI Studio Key for neural explanation layer
       - key: GEMINI_API_KEY
         sync: false
@@ -34,7 +34,7 @@ services:
     staticPublishPath: dist
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://jalrakshak-api-fv5z.onrender.com/api/v1
+        value: https://jalrakshak-api-irmx.onrender.com/api/v1
     routes:
       - type: rewrite
         source: /*

@@ -6,7 +6,11 @@
 > - **Gorakhpur**: Flood-risk intelligence (Rapti & Rohini River Basins, Eastern UP)
 > - **Mahoba**: Meteorological drought intelligence (Bundelkhand Plateau, Ken River Basin)
 >
-> **Status**: Verified Working Prototype (Phase 3C / Production Ready).
+> **Status**: Live Verified Prototype (Free-First Architecture — Vercel + Render).
+> **Live Links**:
+> - **Frontend (Vercel)**: https://jalrakshak-ai-sandy.vercel.app
+> - **Backend API (Render)**: https://jalrakshak-api-irmx.onrender.com (Swagger UI: `/docs` | Health: `/api/v1/health` | GeoShield: `/api/v1/geoshield/status` | Official Alerts: `/api/v1/geoshield/official-alerts?location=gorakhpur`)
+>
 > **Decision-Support Notice**: JalRakshak is a decision-support and awareness tool, not an official forecasting authority or replacement for statutory emergency warnings issued by the India Meteorological Department (IMD), Central Water Commission (CWC), or the Uttar Pradesh State Disaster Management Authority (UPSDMA).
 
 ---

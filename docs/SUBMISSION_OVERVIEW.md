@@ -76,10 +76,12 @@ In strict adherence to the *Neural Storm 2026 Research Brief*:
 
 | Service | Environment URL | Description |
 | :--- | :--- | :--- |
-| **Frontend Application** | `https://jalrakshak-frontend-ymzk.onrender.com` | Production React 18 SPA (Vite, Global CDN) |
-| **Backend REST API** | `https://jalrakshak-api-fv5z.onrender.com` | Production FastAPI ASGI Container |
-| **Interactive API Docs** | `https://jalrakshak-api-fv5z.onrender.com/docs` | Live Swagger UI Documentation |
-| **Diagnostic Health** | `https://jalrakshak-api-fv5z.onrender.com/api/v1/health` | 4-Tier Diagnostic Health Endpoint |
+| **Frontend Application** | `https://jalrakshak-ai-sandy.vercel.app` | Production React 18 SPA (Vite on Vercel) |
+| **Backend REST API** | `https://jalrakshak-api-irmx.onrender.com` | Production FastAPI Docker Container (Render Free Tier) |
+| **Interactive API Docs** | `https://jalrakshak-api-irmx.onrender.com/docs` | Live Swagger UI Documentation |
+| **Diagnostic Health** | `https://jalrakshak-api-irmx.onrender.com/api/v1/health` | 4-Tier Diagnostic Health Endpoint |
+| **GeoShield Status** | `https://jalrakshak-api-irmx.onrender.com/api/v1/geoshield/status` | Phase Readiness & Provider Status |
+| **Official Alerts (NDMA SACHET)** | `https://jalrakshak-api-irmx.onrender.com/api/v1/geoshield/official-alerts?location=gorakhpur` | Live Incoming CAP v1.2 Public Alerts |
 
 ---
 
