@@ -100,22 +100,54 @@ def calculate_max_consecutive_dry_days(
         return None
 
     sub_df = df.tail(window_days) if window_days else df
-    valid_vals = sub_df[val_col].dropna()
-    if valid_vals.empty:
+    if sub_df[val_col].dropna().empty:
         return None
 
-    is_dry = (valid_vals < dry_threshold_mm).astype(int).values
-
+    # Missing observations break consecutive runs so unknown days never bridge two dry spells.
     max_dry = 0
     current_dry = 0
-    for val in is_dry:
-        if val == 1:
+    for val in sub_df[val_col].values:
+        if pd.isna(val):
+            current_dry = 0
+        elif val < dry_threshold_mm:
             current_dry += 1
             if current_dry > max_dry:
                 max_dry = current_dry
         else:
             current_dry = 0
     return int(max_dry)
+
+def count_valid_days_in_window(
+    df: pd.DataFrame,
+    window_days: int,
+    reference_date: Optional[str] = None,
+    date_col: str = "date",
+    val_col: str = "rainfall_mm",
+) -> int:
+    """
+    Counts distinct calendar days with valid (non-null) values in the inclusive window
+    [reference_date - (window_days - 1), reference_date].
+    """
+    if df.empty or window_days <= 0:
+        return 0
+
+    df_copy = df.copy()
+    if not pd.api.types.is_datetime64_any_dtype(df_copy[date_col]):
+        df_copy[date_col] = pd.to_datetime(df_copy[date_col])
+
+    if reference_date:
+        ref_dt = pd.to_datetime(reference_date)
+        df_copy = df_copy[df_copy[date_col] <= ref_dt]
+    else:
+        ref_dt = df_copy[date_col].max()
+
+    if df_copy.empty or pd.isna(ref_dt):
+        return 0
+
+    start_dt = ref_dt - pd.Timedelta(days=window_days - 1)
+    window_slice = df_copy[(df_copy[date_col] >= start_dt) & (df_copy[date_col] <= ref_dt)]
+    return int(window_slice.dropna(subset=[val_col])[date_col].dt.date.nunique())
+
 
 def calculate_historical_percentile(
     series: pd.Series,

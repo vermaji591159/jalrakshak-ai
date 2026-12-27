@@ -57,9 +57,34 @@ def test_clean_rainfall_df_duplicates_and_missing():
     # 1 duplicate removed -> 4 rows remaining
     assert len(clean_df) == 4
     assert report["duplicates_removed"] == 1
-    # Oct 3 missing filled with 0.0
-    assert clean_df.loc[clean_df["date"] == "2026-10-03", "rainfall_mm"].values[0] == 0.0
+    # Oct 3 missing MUST remain NaN/null (never silently converted to 0.0)
+    oct3_val = clean_df.loc[clean_df["date"] == "2026-10-03", "rainfall_mm"].values[0]
+    assert pd.isna(oct3_val)
+    assert report["missing_values_count"] == 1
+    assert report["missing_dates_filled"] == 0
     # Oct 4 negative clamped to 0.0
     assert clean_df.loc[clean_df["date"] == "2026-10-04", "rainfall_mm"].values[0] == 0.0
     # Duplicate kept last value (30.0)
     assert clean_df.loc[clean_df["date"] == "2026-10-02", "rainfall_mm"].values[0] == 30.0
+
+
+def test_clean_rainfall_df_preserves_unparseable_values_as_missing():
+    df = pd.DataFrame({
+        "date": ["2026-10-01", "2026-10-02", "2026-10-03"],
+        "rainfall_mm": ["12.5", "N/A", "0.0"],
+    })
+    clean_df, report = DataValidator.validate_and_clean_rainfall_df(df)
+    assert clean_df.loc[clean_df["date"] == "2026-10-01", "rainfall_mm"].values[0] == 12.5
+    assert pd.isna(clean_df.loc[clean_df["date"] == "2026-10-02", "rainfall_mm"].values[0])
+    assert clean_df.loc[clean_df["date"] == "2026-10-03", "rainfall_mm"].values[0] == 0.0
+    assert report["missing_values_count"] == 1
+    assert report["missing_dates_filled"] == 0
+
+
+def test_clean_rainfall_df_all_invalid_dates_raises():
+    df = pd.DataFrame({
+        "date": ["bad-date", "also-bad"],
+        "rainfall_mm": [1.0, 2.0],
+    })
+    with pytest.raises(DataValidationError):
+        DataValidator.validate_and_clean_rainfall_df(df)

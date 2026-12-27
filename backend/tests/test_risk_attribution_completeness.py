@@ -28,6 +28,22 @@ from app.engine.flood_engine import FloodRiskEngine
 from app.schemas.common import OfficialAdvisoryReference, HazardAssessmentResponse
 
 
+@pytest.fixture(autouse=True)
+def fixed_assessment_clock(monkeypatch):
+    # These boundary cases describe the operational state on 4 November 2026.
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            instant = datetime(2026, 11, 4, 15, 0, tzinfo=timezone.utc)
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    import app.pipeline.official_alerts as alerts_module
+    import app.engine.flood_engine as flood_module
+    import app.engine.drought_engine as drought_module
+    for module in (alerts_module, flood_module, drought_module):
+        monkeypatch.setattr(module, "datetime", FixedDateTime)
+
+
 @pytest.fixture
 def ingestion_service():
     return DataIngestionService()
@@ -164,7 +180,7 @@ def test_operational_nov4_expired_advisory_is_pending_never_low(ingestion_servic
     assert eval_nov4.data_completeness == "partial"
     assert eval_nov4.is_data_available is False
     assert "insufficient meteorological coverage" in eval_nov4.primary_risk_driver.lower()
-    assert eval_nov4.generated_at[:10] == datetime.now(timezone.utc).isoformat()[:10]
+    assert eval_nov4.generated_at[:10] == "2026-11-04"
 
 
 def test_historical_replay_oct28_is_marked_replay(ingestion_service):
@@ -195,7 +211,7 @@ def test_historical_replay_oct28_is_marked_replay(ingestion_service):
     assert eval_replay.is_historical_replay is True
     assert eval_replay.assessment_timestamp == "2026-10-28T12:00:00+00:00"
     # generated_at must represent today's execution time, NOT 28 Oct
-    assert eval_replay.generated_at[:10] == datetime.now(timezone.utc).isoformat()[:10]
+    assert eval_replay.generated_at[:10] == "2026-11-04"
     assert eval_replay.official_advisory.is_valid is True
     assert eval_replay.official_advisory.is_currently_active is False
     assert eval_replay.official_advisory.status == "historical_active"
@@ -411,4 +427,4 @@ def test_flood_engine_gorakhpur_preservation(ingestion_service):
     assert eval_flood.official_advisory.is_currently_active is False
     assert eval_flood.official_advisory.alert_level == "None"
     assert eval_flood.primary_risk_driver is not None
-    assert eval_flood.generated_at[:10] == datetime.now(timezone.utc).isoformat()[:10]
+    assert eval_flood.generated_at[:10] == "2026-11-04"

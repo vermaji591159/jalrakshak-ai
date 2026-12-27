@@ -235,7 +235,7 @@ class OfficialAlertsPipeline:
             "is_valid": is_valid,
             "is_currently_active": is_currently_active,
             "is_historical_replay": is_historical_replay,
-            "advisory_text": advisory_note if not is_valid else adv.get("advisory_text"),
+            "advisory_text": advisory_note,
             "original_advisory_text": adv.get("advisory_text"),
             "official_portal": adv.get("official_portal", "https://upsdma.up.nic.in"),
             "limitations": adv.get("limitations", ""),

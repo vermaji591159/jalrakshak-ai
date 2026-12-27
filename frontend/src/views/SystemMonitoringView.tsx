@@ -17,23 +17,9 @@ interface PipelineItem {
   records: string;
 }
 
-const INITIAL_PIPELINES: PipelineItem[] = [
-  { id: 'p1', name: 'NASA GPM IMERG Gridded Series', source: 'local reproducible fixture', status: 'success', lastRun: '28 Oct 2026, 10:30 AM', records: '2,840 grid points' },
-  { id: 'p2', name: 'CHIRPS Daily Baseline Climatology', source: 'local cached baseline (1991–2024)', status: 'success', lastRun: '28 Oct 2026, 10:30 AM', records: '14,610 daily records' },
-  { id: 'p3', name: 'SRTM 30m Digital Elevation Model', source: 'districts_metadata.json (static)', status: 'success', lastRun: 'Static benchmark', records: '75 districts' },
-  { id: 'p4', name: 'Feature Engineering & SPI-3 Engine', source: 'scipy.stats gamma MLE engine', status: 'running', lastRun: 'Dynamic on-demand', records: 'Pilot features active' },
-  { id: 'p5', name: 'Open-Meteo Weather Forecast (NWP)', source: 'api.open-meteo.com/v1/forecast', status: 'success', lastRun: 'Request-triggered (3h TTL)', records: 'Centroid 14-day hourly/daily' },
-  { id: 'p6', name: 'Gemma 4 Grounded Adapter', source: 'POST /assistant/chat (local runtime)', status: 'idle', lastRun: 'Standby / Deterministic Mode', records: 'Grounded fallback active' },
-];
-
-const INITIAL_LOGS = [
-  { id: '1', time: '10:32:14 AM', level: 'INFO', msg: 'Feature generation complete for Gorakhpur 7-day accumulation (286.0 mm, +65.3% anomaly)' },
-  { id: '2', time: '10:31:02 AM', level: 'INFO', msg: 'SPI-3 index fitted for Mahoba (-1.84, Severely Dry meteorological status)' },
-  { id: '3', time: '10:30:45 AM', level: 'INFO', msg: 'CHIRPS daily time-series validated and cached into DataIngestionService' },
-  { id: '4', time: '10:28:10 AM', level: 'INFO', msg: 'FastAPI health check passed: Uptime tracking active' },
-  { id: '5', time: '10:25:00 AM', level: 'INFO', msg: 'Gemma 4 adapter initialized: Deterministic grounded fallback ready' },
-  { id: '6', time: '10:15:22 AM', level: 'WARN', msg: 'Gemma 4 local neural runtime offline: Using transparent deterministic decision-support engine' },
-];
+// Runtime diagnostics are populated from the health response.
+const INITIAL_PIPELINES: PipelineItem[] = [];
+const INITIAL_LOGS: { id: string; time: string; level: string; msg: string }[] = [];
 
 export const SystemMonitoringView: React.FC = () => {
   const [pipelines] = useState<PipelineItem[]>(INITIAL_PIPELINES);
@@ -50,13 +36,13 @@ export const SystemMonitoringView: React.FC = () => {
       .fetchHealth()
       .then((h) => {
         const elapsed = Math.round(performance.now() - start);
-        setApiLatency(elapsed || 14);
+        setApiLatency(elapsed);
         setHealthData(h);
         const newLog = {
           id: Date.now().toString(),
           time: new Date().toLocaleTimeString(),
           level: 'INFO',
-          msg: `Health ping: status=${h.status}, uptime=${Math.round(h.uptime_seconds)}s, pipelines=${h.data_ingestion?.active_pipelines ?? 4}`,
+          msg: `Health ping: status=${h.status}, uptime=${Math.round(h.uptime_seconds)}s, pipelines=${h.data_ingestion?.active_pipelines ?? 'unavailable'}`,
         };
         setLogs((prev) => [newLog, ...prev]);
       })
@@ -82,7 +68,7 @@ export const SystemMonitoringView: React.FC = () => {
       .then((h) => {
         if (isMounted) {
           const elapsed = Math.round(performance.now() - start);
-          setApiLatency(elapsed || 14);
+          setApiLatency(elapsed);
           setHealthData(h);
         }
       })
@@ -147,14 +133,14 @@ export const SystemMonitoringView: React.FC = () => {
             <span className="text-xs text-slate-500 font-medium">FastAPI Backend</span>
             <div className="flex items-center space-x-1.5 text-xs text-emerald-700 font-bold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>{healthData?.status ? '200 ONLINE' : 'ONLINE'}</span>
+              <span>{healthData?.status ? 'ONLINE' : 'UNCONFIRMED'}</span>
             </div>
           </div>
           <div className="mt-2 text-2xl font-black text-slate-900">
-            {healthData?.version ?? '1.0.0-prototype'}
+            {healthData?.version ?? 'Awaiting response'}
           </div>
           <span className="text-xs text-slate-500 font-mono mt-1 block">
-            Latency: {apiLatency}ms • Port 8000
+            Latency: {healthData ? `${apiLatency}ms` : 'Unavailable'}
           </span>
         </Card>
 
@@ -164,12 +150,12 @@ export const SystemMonitoringView: React.FC = () => {
             <span className="text-xs text-slate-500 font-medium">Gemma 4 Runtime</span>
             <div className="flex items-center space-x-1.5 text-xs text-amber-800 font-bold">
               <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-              <span>FALLBACK ACTIVE</span>
+              <span>RUNTIME UNCONFIRMED</span>
             </div>
           </div>
-          <div className="mt-2 text-lg font-black text-amber-800">Deterministic Engine</div>
+          <div className="mt-2 text-lg font-black text-amber-800">Grounded adapter</div>
           <span className="text-[11px] text-slate-500 font-mono mt-1 block truncate">
-            Local Ollama Offline • Grounded
+            Runtime availability is reported per assistant response
           </span>
         </Card>
 
@@ -177,14 +163,20 @@ export const SystemMonitoringView: React.FC = () => {
         <Card className="p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500 font-medium">Data Freshness</span>
-            <div className="flex items-center space-x-1.5 text-xs text-blue-700 font-bold">
-              <span className="w-2 h-2 rounded-full bg-blue-600" />
-              <span>CACHED BASELINE</span>
+            <div className={`flex items-center space-x-1.5 text-xs font-bold ${
+              healthData?.data_freshness?.is_stale ? 'text-amber-700' : 'text-blue-700'
+            }`}>
+              <span className={`w-2 h-2 rounded-full ${
+                healthData?.data_freshness?.is_stale ? 'bg-amber-500' : 'bg-blue-600'
+              }`} />
+              <span>{healthData?.data_freshness ? (healthData.data_freshness.is_stale ? 'STALE SERIES' : 'CACHED SERIES') : 'UNCONFIRMED'}</span>
             </div>
           </div>
-          <div className="mt-2 text-xl font-bold text-slate-900 font-mono">11.2 Hours Age</div>
-          <span className="text-xs text-emerald-700 font-mono mt-1 block font-semibold">
-            Fresh (&lt; 24h Threshold)
+          <div className="mt-2 text-xl font-bold text-slate-900 font-mono">{healthData?.data_freshness?.data_age_hours != null ? `${healthData.data_freshness.data_age_hours} hours old` : 'Unavailable'}</div>
+          <span className={`text-xs font-mono mt-1 block font-semibold ${
+            healthData?.data_freshness ? (healthData.data_freshness.is_stale ? 'text-amber-700' : 'text-emerald-700') : 'text-slate-500'
+          }`}>
+            {healthData?.data_freshness ? (healthData.data_freshness.is_stale ? 'Stale' : 'Within threshold') : 'Unconfirmed'}
           </span>
         </Card>
 
@@ -194,9 +186,9 @@ export const SystemMonitoringView: React.FC = () => {
             <span className="text-xs text-slate-500 font-medium">Pipeline Mode</span>
             <Database className="w-4 h-4 text-blue-600" />
           </div>
-          <div className="mt-2 text-xl font-bold text-blue-700 font-mono">4 Pipelines</div>
+          <div className="mt-2 text-xl font-bold text-blue-700 font-mono">{healthData?.data_ingestion?.active_pipelines ?? '—'} pipelines</div>
           <span className="text-xs text-slate-500 font-mono mt-1 block">
-            Local Reproducible Fixtures
+            {healthData?.data_ingestion?.pipeline_mode ?? 'Status unavailable'}
           </span>
         </Card>
       </div>
@@ -213,7 +205,7 @@ export const SystemMonitoringView: React.FC = () => {
                   <span>Geospatial Data Pipeline Status</span>
                 </h3>
                 <span className="text-[10px] text-amber-800 font-mono px-2 py-0.5 rounded bg-amber-50 border border-amber-200 font-semibold">
-                  DEMO DATA FIXTURES
+                  STATUS FROM HEALTH
                 </span>
               </div>
               <div className="mt-3 overflow-x-auto">
@@ -227,7 +219,13 @@ export const SystemMonitoringView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {pipelines.map((p) => (
+                    {pipelines.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-6 px-3 text-center text-slate-500">
+                          Per-pipeline execution records are not exposed by the /api/v1/health endpoint.
+                        </td>
+                      </tr>
+                    ) : pipelines.map((p) => (
                       <tr key={p.id} className="hover:bg-slate-50 transition">
                         <td className="py-3 px-3">
                           <div className="font-bold text-slate-900">{p.name}</div>
@@ -256,7 +254,7 @@ export const SystemMonitoringView: React.FC = () => {
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>All 4 pipeline tasks verified against schema contracts.</span>
+              <span>Summary counts reflect the backend /api/v1/health payload.</span>
               <span className="font-mono text-blue-700 font-semibold">FastAPI Ingestion Engine</span>
             </div>
           </Card>

@@ -10,7 +10,7 @@ import { useApp } from '../context/AppContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { RainfallChart } from '../components/charts/RainfallChart';
-import { apiService, HazardAssessmentResponse } from '../services/api';
+import { apiService, HazardAssessmentResponse, RainfallTrendsResponse } from '../services/api';
 import { DataProvenanceBadge } from '../components/common/DataProvenanceBadge';
 import {
   UP_DISTRICTS_DATA,
@@ -31,39 +31,52 @@ export const FloodAssessmentView: React.FC = () => {
   const [timeRange, setTimeRange] = useState<'7' | '30' | '90' | '365'>('30');
   const [backendData, setBackendData] = useState<HazardAssessmentResponse | null>(null);
   const [, setIsLoading] = useState<boolean>(false);
-  const [, setFetchError] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [trendsError, setTrendsError] = useState<string | null>(null);
 
   const districtData = UP_DISTRICTS_DATA.find((d) => d.id === 'gorakhpur')!;
   const isFloodPilot = selectedLocation === 'gorakhpur';
-  const chartSeries = getFilteredRainfallData('gorakhpur', timeRange, 'daily');
-
-  const loadBackendRisk = () => {
-    setIsLoading(true);
-    setFetchError(null);
-    apiService
-      .fetchFloodRisk('gorakhpur', 7)
-      .then((data) => {
-        setBackendData(data);
-      })
-      .catch((err) => {
-        setFetchError(err.message || 'Failed to fetch backend flood assessment');
-      })
-      .finally(() => {
-        setIsLoading(false);
-      });
-  };
+  const [trends, setTrends] = useState<RainfallTrendsResponse | null>(null);
+  useEffect(() => {
+    let current = true;
+    setTrends(null);
+    setTrendsError(null);
+    if (isFloodPilot) {
+      const agg = timeRange === '365' ? 'monthly' : 'daily';
+      apiService.fetchRainfallTrends('gorakhpur', timeRange, 'verified', agg)
+        .then(data => { if (current) setTrends(data); })
+        .catch(err => { if (current) setTrendsError(err?.message || 'Rainfall trend unavailable'); });
+    }
+    return () => { current = false; };
+  }, [isFloodPilot, timeRange]);
+  const chartSeries = (trends?.series ?? []).map(point => ({
+    date: point.date, rainfall: point.observed_rainfall_mm, historicalAvg: point.historical_avg_mm,
+  }));
 
   useEffect(() => {
+    let current = true;
+    setBackendData(null);
+    setFetchError(null);
     if (isFloodPilot) {
-      loadBackendRisk();
+      setIsLoading(true);
+      apiService.fetchFloodRisk('gorakhpur', 7, 'verified')
+        .then(data => { if (current) setBackendData(data); })
+        .catch(err => { if (current) setFetchError(err.message || 'Assessment unavailable'); })
+        .finally(() => { if (current) setIsLoading(false); });
+    } else {
+      setIsLoading(false);
     }
-  }, [selectedLocation, isFloodPilot]);
+    return () => { current = false; };
+  }, [isFloodPilot]);
 
-  // Compute display values from live backend if available, else fallback fixture
-  const r7d = backendData?.indicators.find((i) => i.indicator_id === 'gorakhpur_rain_7d')?.value ?? districtData.rainfall7dMm;
-  const anom7d = backendData?.indicators.find((i) => i.indicator_id === 'gorakhpur_anomaly_7d')?.value ?? districtData.anomalyPct;
-  const r30d = backendData?.indicators.find((i) => i.indicator_id === 'gorakhpur_rain_30d')?.value ?? districtData.rainfall30dMm;
-  const anom30d = backendData?.indicators.find((i) => i.indicator_id === 'gorakhpur_anomaly_30d')?.value ?? 48;
+  const indicator = (id: string) => backendData?.indicators.find(i => i.indicator_id === id)?.value ?? null;
+  const r7d = indicator('flood_precip_7d_accum');
+  const anom7d = indicator('flood_precip_7d_anomaly');
+  const r30d = indicator('flood_precip_30d_accum');
+  const anom30d = indicator('flood_precip_30d_anomaly');
+  const risk = backendData?.risk_level ?? 'pending';
+  const formatValue = (value: number | null) => value === null ? '—' : value.toFixed(1);
+  const formatAnomaly = (value: number | null) => value === null ? 'Unavailable' : `${value > 0 ? '+' : ''}${value.toFixed(1)}% vs normal`;
 
   const handleLocationChange = (val: string) => {
     if (val === 'mahoba') {
@@ -134,16 +147,16 @@ export const FloodAssessmentView: React.FC = () => {
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <DataProvenanceBadge
-              mode={isFloodPilot ? (backendData?.data_mode || 'CACHED_VERIFIED') : 'DATA_PENDING'}
-              source={isFloodPilot ? "NASA GPM Late Run / CHIRPS v2.0" : "Observational Ingestion Stream Unlinked"}
-              datasetVersion={isFloodPilot ? "v07B / v2.0" : "Pending Ingestion"}
-              spatialResolution={isFloodPilot ? "0.05° (~5.3 km)" : "WGS84 Centroid Point"}
-              limitations={isFloodPilot ? "Area-weighted spatial aggregation over validated Gorakhpur boundary polygon. Does not calculate Rapti river stage gauge depth." : "Scientific Boundary: Candidate districts never inherit or interpolate observational telemetry or risk scores from Gorakhpur or Mahoba."}
+              mode={isFloodPilot ? (backendData?.data_mode || 'DATA_PENDING') : 'DATA_PENDING'}
+              source={isFloodPilot ? "Open-Meteo historical archive (cached point series)" : "Observational Ingestion Stream Unlinked"}
+              datasetVersion={isFloodPilot ? "Archive API" : "Pending Ingestion"}
+              spatialResolution={isFloodPilot ? "Representative point" : "WGS84 Centroid Point"}
+              limitations={isFloodPilot ? "Cached point series; district-wide spatial aggregation is not established. Does not calculate Rapti river stage gauge depth." : "Scientific Boundary: Candidate districts never inherit or interpolate observational telemetry or risk scores from Gorakhpur or Mahoba."}
             />
             <p className="text-xs text-slate-600">
               {isFloodPilot
                 ? "Analyse rainfall, geographical terrain factors and heavy precipitation risk indicators."
-                : `Hydrological flood modeling and gridded telemetry are unlinked for ${activeLocationData.name}. Zero score interpolation applied.`}
+                : `Hydrological flood modeling and gridded telemetry are unlinked for ${activeLocationData.name}. Assessment pending.`}
             </p>
           </div>
         </div>
@@ -170,7 +183,7 @@ export const FloodAssessmentView: React.FC = () => {
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500 font-medium">Current Risk Level</span>
             {isFloodPilot ? (
-              <Badge label="HIGH" riskLevel="high" dot />
+              <Badge label={risk.toUpperCase()} riskLevel={risk === 'high' ? 'high' : risk === 'moderate' ? 'moderate' : risk === 'low' ? 'low' : 'nodata'} dot />
             ) : (
               <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                 Pending
@@ -180,12 +193,16 @@ export const FloodAssessmentView: React.FC = () => {
           <div className="mt-3">
             {isFloodPilot ? (
               <>
-                <div className="text-2xl font-black text-rose-600 flex items-center gap-1.5">
-                  <AlertTriangle className="w-6 h-6 text-rose-600" />
-                  <span>High Risk</span>
+                <div className={`text-2xl font-black flex items-center gap-1.5 ${
+                  risk === 'high' ? 'text-rose-600' : risk === 'moderate' ? 'text-amber-700' : risk === 'low' ? 'text-emerald-700' : 'text-slate-600'
+                }`}>
+                  <AlertTriangle className={`w-6 h-6 ${
+                    risk === 'high' ? 'text-rose-600' : risk === 'moderate' ? 'text-amber-600' : risk === 'low' ? 'text-emerald-600' : 'text-slate-400'
+                  }`} />
+                  <span className="capitalize">{risk} risk</span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1">
-                  Recent heavy rainfall significantly above historical average.
+                  {fetchError ? `Error: ${fetchError}` : (backendData?.primary_risk_driver || 'Assessment not yet available.')}
                 </p>
               </>
             ) : (
@@ -204,7 +221,7 @@ export const FloodAssessmentView: React.FC = () => {
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500 font-medium">7-Day Rainfall</span>
             {isFloodPilot ? (
-              <span className="text-xs text-emerald-700 font-bold">+{typeof anom7d === 'number' ? anom7d.toFixed(1) : anom7d}% vs normal</span>
+              <span className={`text-xs font-bold ${anom7d !== null && anom7d > 0 ? 'text-rose-600' : 'text-slate-600'}`}>{formatAnomaly(anom7d)}</span>
             ) : (
               <span className="text-[10px] font-mono text-slate-400">DATA PENDING</span>
             )}
@@ -213,9 +230,9 @@ export const FloodAssessmentView: React.FC = () => {
             {isFloodPilot ? (
               <>
                 <div className="text-3xl font-black text-slate-900">
-                  {typeof r7d === 'number' ? r7d.toFixed(1) : r7d} <span className="text-sm font-semibold text-slate-500">mm</span>
+                  {formatValue(r7d)} <span className="text-sm font-semibold text-slate-500">mm</span>
                 </div>
-                <p className="text-[11px] text-sky-700 mt-1 font-medium">NASA GPM IMERG 0.1° gridded run</p>
+                <p className="text-[11px] text-sky-700 mt-1 font-medium">Cached point series</p>
               </>
             ) : (
               <>
@@ -231,7 +248,7 @@ export const FloodAssessmentView: React.FC = () => {
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500 font-medium">30-Day Rainfall</span>
             {isFloodPilot ? (
-              <span className="text-xs text-emerald-700 font-bold">+{typeof anom30d === 'number' ? anom30d.toFixed(1) : anom30d}% vs normal</span>
+              <span className={`text-xs font-bold ${anom30d !== null && anom30d > 0 ? 'text-rose-600' : 'text-slate-600'}`}>{formatAnomaly(anom30d)}</span>
             ) : (
               <span className="text-[10px] font-mono text-slate-400">DATA PENDING</span>
             )}
@@ -240,9 +257,9 @@ export const FloodAssessmentView: React.FC = () => {
             {isFloodPilot ? (
               <>
                 <div className="text-3xl font-black text-slate-900">
-                  {typeof r30d === 'number' ? r30d.toFixed(1) : r30d} <span className="text-sm font-semibold text-slate-500">mm</span>
+                  {formatValue(r30d)} <span className="text-sm font-semibold text-slate-500">mm</span>
                 </div>
-                <p className="text-[11px] text-sky-700 mt-1 font-medium">CHIRPS daily accumulated series</p>
+                <p className="text-[11px] text-sky-700 mt-1 font-medium">Cached point series</p>
               </>
             ) : (
               <>
@@ -270,7 +287,9 @@ export const FloodAssessmentView: React.FC = () => {
                   <CheckCircle2 className="w-5 h-5" />
                   <span>{dataFreshnessMode === 'stale' ? 'Stale' : 'Updated'}</span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1 font-mono">{districtData.lastUpdated}</p>
+                <p className="text-[11px] text-slate-500 mt-1 font-mono">
+                  {backendData?.indicators.find((i) => i.indicator_id === 'flood_precip_7d_accum')?.observation_timestamp || 'Unavailable'}
+                </p>
               </>
             ) : (
               <>
@@ -315,7 +334,7 @@ export const FloodAssessmentView: React.FC = () => {
                   <div>
                     <h3 className="text-base font-bold text-slate-900">Daily Rainfall — Gorakhpur</h3>
                     <p className="text-xs text-slate-500">
-                      Comparing daily volume with 10-year historical baseline (CHIRPS & GPM)
+                      Cached daily series and historical baseline
                     </p>
                   </div>
                   <div className="flex items-center space-x-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
@@ -335,12 +354,18 @@ export const FloodAssessmentView: React.FC = () => {
                   </div>
                 </div>
                 <div className="mt-4">
-                  <RainfallChart
-                    data={chartSeries}
-                    barColor="#0284c7"
-                    lineColor="#2563eb"
-                    height={250}
-                  />
+                  {trendsError ? (
+                    <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                      Rainfall trend unavailable: {trendsError}
+                    </div>
+                  ) : (
+                    <RainfallChart
+                      data={chartSeries}
+                      barColor="#0284c7"
+                      lineColor="#2563eb"
+                      height={250}
+                    />
+                  )}
                 </div>
               </Card>
             ) : (
@@ -426,26 +451,14 @@ export const FloodAssessmentView: React.FC = () => {
                 Detailed Indicator Decomposition
               </h3>
               <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block mb-1">7-Day Rainfall Accumulation</span>
-                  <span className="text-lg font-black text-rose-600">286 mm</span>
-                  <p className="text-[11px] text-slate-500 mt-1">Exceeds 90th percentile historical threshold.</p>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block mb-1">Standardized Precipitation Index (SPI-1)</span>
-                  <span className="text-lg font-black text-blue-700">+1.45 (Extremely Wet)</span>
-                  <p className="text-[11px] text-slate-500 mt-1">Indicates significant meteorological surplus.</p>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block mb-1">Topographic Wetness Index (TWI)</span>
-                  <span className="text-lg font-black text-amber-700">High Runoff Retention</span>
-                  <p className="text-[11px] text-slate-500 mt-1">SRTM DEM indicates poor natural outflow.</p>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-slate-500 block mb-1">Estimated Return Period Proxy</span>
-                  <span className="text-lg font-black text-rose-600">1-in-8 Year Event</span>
-                  <p className="text-[11px] text-slate-500 mt-1">Based on 1981–2024 CHIRPS distribution.</p>
-                </div>
+                {(backendData?.indicators ?? []).map(item => (
+                  <div key={item.indicator_id} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-slate-500 block mb-1">{item.name}</span>
+                    <span className="text-lg font-bold">{formatValue(item.value)} {item.value !== null ? item.units : ''}</span>
+                    <p className="text-slate-500">{item.calculation_window}</p>
+                  </div>
+                ))}
+                {!backendData && <p>Assessment not yet available.</p>}
               </div>
             </Card>
           )}
@@ -494,8 +507,7 @@ export const FloodAssessmentView: React.FC = () => {
                 <li className="flex items-start space-x-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-600 mt-1.5 shrink-0" />
                   <span>
-                    Recent 7-day rainfall ({districtData.rainfall7dMm} mm) is {districtData.anomalyPct}% higher than
-                    the October historical average in eastern UP.
+                    {backendData?.primary_risk_driver || 'Assessment not yet available.'}
                   </span>
                 </li>
                 <li className="flex items-start space-x-2">
@@ -528,7 +540,7 @@ export const FloodAssessmentView: React.FC = () => {
                 <li className="flex items-start space-x-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-600 mt-1.5 shrink-0" />
                   <span>
-                    Zero score interpolation applied from Gorakhpur or Mahoba models.
+                    No pilot scores are assigned to this district.
                   </span>
                 </li>
               </ul>

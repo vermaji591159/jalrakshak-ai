@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { DataProvenanceBadge } from '../components/common/DataProvenanceBadge';
 import { DataSourcesView } from '../views/DataSourcesView';
 import { AppProvider } from '../context/AppContext';
@@ -49,12 +49,14 @@ describe('Phase 3A — Live Environmental Data Integration', () => {
     expect(button?.className).toContain('bg-indigo-500/15');
   });
 
-  it('lists Open-Meteo in DataSourcesView with CC-BY 4.0 attribution and representative-point note', () => {
-    render(
+  it('lists Open-Meteo in DataSourcesView with CC-BY 4.0 attribution and representative-point note', async () => {
+    await act(async () => {
+      render(
       <AppProvider>
         <DataSourcesView />
       </AppProvider>
-    );
+      );
+    });
 
     expect(screen.getByText('Open-Meteo Weather Forecast (NWP)')).toBeInTheDocument();
     expect(screen.getByText(/Open-Meteo GmbH \/ ECMWF \/ GFS Blend/i)).toBeInTheDocument();

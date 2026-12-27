@@ -9,7 +9,7 @@ class AssistantChatRequest(BaseModel):
 class GroundedEvidenceItem(BaseModel):
     indicator_id: str
     name: str
-    value: float
+    value: Optional[float] = None
     units: str
     category: str
     observation_period: str

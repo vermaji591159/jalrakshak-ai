@@ -40,17 +40,74 @@ export const RiskMapView: React.FC = () => {
     setFetchError(null);
     const hazardParam = activeMapLayer === 'flood' ? 'flood' : activeMapLayer === 'drought' ? 'drought' : 'all';
     apiService
-      .fetchMapLayers(hazardParam)
+      .fetchMapLayers(hazardParam, 'verified')
       .then((data) => setBackendMapLayers(data))
       .catch((err) => setFetchError(err.message || 'Failed to fetch map layers'))
       .finally(() => setIsLoading(false));
   };
 
   useEffect(() => {
-    loadMapLayers();
+    let isCurrent = true;
+    setIsLoading(true);
+    setFetchError(null);
+    const hazardParam = activeMapLayer === 'flood' ? 'flood' : activeMapLayer === 'drought' ? 'drought' : 'all';
+    apiService
+      .fetchMapLayers(hazardParam, 'verified')
+      .then((data) => {
+        if (isCurrent) setBackendMapLayers(data);
+      })
+      .catch((err) => {
+        if (isCurrent) setFetchError(err.message || 'Failed to fetch map layers');
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
   }, [activeMapLayer]);
 
-  const filteredDistricts = UP_DISTRICTS_DATA.filter((d) => {
+  const liveDistricts: DistrictGeoData[] = backendMapLayers?.districts?.length
+    ? backendMapLayers.districts.map((d) => {
+        const base = UP_DISTRICTS_DATA.find((u) => u.id === d.district_id);
+        return {
+          ...(base || {
+            id: d.district_id,
+            name: d.name,
+            hindiName: d.hindi_name,
+            lat: d.latitude,
+            lng: d.longitude,
+            elevationM: d.elevation_m,
+            riverBasin: d.river_basin,
+            rainfall7dMm: 0,
+            rainfall30dMm: 0,
+            rainfall90dMm: 0,
+            anomalyPct: 0,
+            seasonalDeficitPct: 0,
+            spi3: 0,
+            floodRisk: 'pending' as const,
+            droughtRisk: 'pending' as const,
+            lastUpdated: d.last_updated,
+            isPilot: d.is_pilot,
+          }),
+          id: d.district_id,
+          name: d.name,
+          hindiName: d.hindi_name,
+          lat: d.latitude,
+          lng: d.longitude,
+          elevationM: d.elevation_m,
+          riverBasin: d.river_basin,
+          floodRisk: (d.flood_risk === 'high' || d.flood_risk === 'moderate' || d.flood_risk === 'low' ? d.flood_risk : 'pending') as DistrictGeoData['floodRisk'],
+          droughtRisk: (d.drought_risk === 'high' || d.drought_risk === 'moderate' || d.drought_risk === 'low' ? d.drought_risk : 'pending') as DistrictGeoData['droughtRisk'],
+          anomalyPct: d.rainfall_anomaly_pct ?? 0,
+          spi3: d.spi3 ?? 0,
+          lastUpdated: d.last_updated,
+          isPilot: d.is_pilot,
+        };
+      })
+    : UP_DISTRICTS_DATA;
+
+  const filteredDistricts = liveDistricts.filter((d) => {
     const matchesSearch =
       d.name.toLowerCase().includes(searchDistrictQuery.toLowerCase()) ||
       d.riverBasin.toLowerCase().includes(searchDistrictQuery.toLowerCase());
@@ -99,11 +156,11 @@ export const RiskMapView: React.FC = () => {
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <DataProvenanceBadge
-              mode={backendMapLayers?.data_mode || 'CACHED_VERIFIED'}
-              source="NASA SRTM 30m & CHIRPS v2.0"
-              datasetVersion="v3.0 void-filled"
-              spatialResolution="1 arc-second (~30m)"
-              limitations="Gorakhpur and Mahoba districts bounded by validated Survey of India / OSM administrative polygon boundaries (EPSG:4326). Candidate districts use centroid points pending polygon onboarding."
+              mode={backendMapLayers?.data_mode || 'DATA_PENDING'}
+              source={backendMapLayers?.metadata?.precipitation_source || 'Cached point series; provenance pending validation'}
+              datasetVersion="Archive API"
+              spatialResolution="Centroid coordinates (EPSG:4326)"
+              limitations={backendMapLayers?.geometry_disclaimer || 'District centroid coordinates provided under WGS84. Hazard assessments are available only for the designated pilot and hazard; other values remain pending.'}
             />
             <p className="text-xs text-slate-600">
               Explore localized flood inundation proxies, drought anomalies and topographic layers across Uttar Pradesh.
@@ -243,6 +300,9 @@ export const RiskMapView: React.FC = () => {
             <tbody>
               {filteredDistricts.map((d) => {
                 const isSelected = selectedDistrictDetail.id === d.id;
+                const liveEntry = backendMapLayers?.districts?.find((ld) => ld.district_id === d.id);
+                const anomalyValue = liveEntry ? liveEntry.rainfall_anomaly_pct : d.anomalyPct;
+                const spiValue = liveEntry ? liveEntry.spi3 : d.spi3;
                 return (
                   <tr
                     key={d.id}
@@ -281,7 +341,9 @@ export const RiskMapView: React.FC = () => {
                             ? 'bg-rose-50 text-rose-700'
                             : d.floodRisk === 'moderate'
                             ? 'bg-amber-50 text-amber-800'
-                            : 'bg-emerald-50 text-emerald-800'
+                            : d.floodRisk === 'low'
+                            ? 'bg-emerald-50 text-emerald-800'
+                            : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {d.floodRisk}
@@ -294,17 +356,21 @@ export const RiskMapView: React.FC = () => {
                             ? 'bg-rose-50 text-rose-700'
                             : d.droughtRisk === 'moderate'
                             ? 'bg-amber-50 text-amber-800'
-                            : 'bg-emerald-50 text-emerald-800'
+                            : d.droughtRisk === 'low'
+                            ? 'bg-emerald-50 text-emerald-800'
+                            : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {d.droughtRisk}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 font-mono">
-                      {d.anomalyPct > 0 ? `+${d.anomalyPct}%` : `${d.anomalyPct}%`}
+                      {anomalyValue === null || anomalyValue === undefined
+                        ? '—'
+                        : anomalyValue > 0 ? `+${anomalyValue}%` : `${anomalyValue}%`}
                     </td>
                     <td className="py-2.5 px-3 font-mono">
-                      {d.spi3.toFixed(2)}
+                      {spiValue === null || spiValue === undefined ? '—' : spiValue.toFixed(2)}
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       {d.id === 'gorakhpur' ? (

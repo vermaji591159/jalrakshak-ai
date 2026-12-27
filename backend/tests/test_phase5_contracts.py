@@ -62,8 +62,13 @@ def test_health_distinct_diagnostics_reporting():
 
     # Distinct data freshness object
     assert "data_freshness" in data
-    assert data["data_freshness"]["source_type"] == "local_cached_baseline"
-    assert data["data_freshness"]["is_stale"] is False
+    assert data["data_freshness"]["source_type"] == "local_cached_daily_series"
+    from datetime import datetime, timezone
+    freshness = data["data_freshness"]
+    observed = datetime.fromisoformat(freshness["last_observation_timestamp"])
+    expected_age = (datetime.now(timezone.utc) - observed).total_seconds() / 3600
+    assert abs(freshness["data_age_hours"] - expected_age) < 0.1
+    assert freshness["is_stale"] == (expected_age > freshness["staleness_threshold_hours"])
 
     # Distinct model runtime object (never falsely claims live neural execution)
     assert "model_runtime" in data

@@ -1,12 +1,13 @@
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Literal
 from datetime import datetime, timezone
 
 from .indicators import (
     calculate_cumulative_rainfall,
     calculate_rainfall_anomaly,
     calculate_max_consecutive_dry_days,
+    count_valid_days_in_window,
 )
 from .spi import SPIEngine
 from ..schemas.common import (
@@ -20,6 +21,7 @@ from ..schemas.common import (
     OfficialAdvisoryReference,
 )
 from ..pipeline.chirps_pipeline import CHIRPSPipeline
+from ..core.provenance import cached_archive_source
 from ..pipeline.srtm_pipeline import SRTMElevationPipeline
 from ..pipeline.official_alerts import OfficialAlertsPipeline
 from ..pipeline.spatial_aggregation import SpatialAggregator, SpatialAggregationError
@@ -66,9 +68,17 @@ class DroughtRiskEngine:
         district_slug = district_info["id"].lower().replace("district-", "").strip()
         region_id = f"district-{district_slug}"
 
-        # 1. 30-Day and 90-Day Cumulative Precipitation
-        r_30d = calculate_cumulative_rainfall(daily_df, window_days=30, reference_date=reference_date)
-        r_90d = calculate_cumulative_rainfall(daily_df, window_days=90, reference_date=reference_date, min_days=90)
+        # 1. 30-Day and 90-Day Cumulative Precipitation — require complete daily coverage
+        observed_90d_days = count_valid_days_in_window(daily_df, window_days=90, reference_date=reference_date)
+        observed_60d_days = count_valid_days_in_window(daily_df, window_days=60, reference_date=reference_date)
+        coverage_90d_pct = round((observed_90d_days / 90.0) * 100.0, 1)
+        coverage_60d_pct = round((observed_60d_days / 60.0) * 100.0, 1)
+        r_30d = calculate_cumulative_rainfall(
+            daily_df, window_days=30, reference_date=reference_date, min_days=30
+        )
+        r_90d = calculate_cumulative_rainfall(
+            daily_df, window_days=90, reference_date=reference_date, min_days=90
+        )
 
         is_historical_replay = bool(assessment_timestamp and assess_dt.date() < now_dt.date())
 
@@ -81,7 +91,7 @@ class DroughtRiskEngine:
                     value=None,
                     units="mm",
                     category="observed_measurement",
-                    calculation_window="90 days (ending 28 Oct 2026)",
+                    calculation_window=f"90 days (ending {reference_date})",
                     reference_baseline="Historical normal awaiting station calibration",
                     observation_timestamp=reference_date,
                     retrieval_timestamp=now_iso,
@@ -199,7 +209,7 @@ class DroughtRiskEngine:
                 elevation_m=district_info.get("elevation_m", 197.1),
                 river_basin=district_info.get("river_basin", "Unknown"),
                 region=district_info.get("region", "Unknown"),
-                is_pilot=False,
+                is_pilot=district_info.get("is_pilot", False),
             )
             return HazardAssessmentResponse(
                 location=loc_ref,
@@ -232,12 +242,19 @@ class DroughtRiskEngine:
                 ),
             )
 
-        # Baseline: 30-year normal for Mahoba 90-day window (Aug-Oct normal ~ 453.6 mm)
+        # Baseline: 30-year normal for the 3-month window ending at reference_date month
+        # (for October reference dates this evaluates Aug + Sep + Oct = 453.6 mm for Mahoba)
         try:
-            m_norm_8 = CHIRPSPipeline.get_district_monthly_normal(region_id, 8)
-            m_norm_9 = CHIRPSPipeline.get_district_monthly_normal(region_id, 9)
-            m_norm_10 = CHIRPSPipeline.get_district_monthly_normal(region_id, 10)
-            baseline_90d = round(m_norm_8 + m_norm_9 + m_norm_10, 1)
+            ref_dt_norm = datetime.strptime(reference_date.split("T")[0], "%Y-%m-%d")
+            ref_m = ref_dt_norm.month
+        except Exception:
+            ref_m = 10
+        window_months = [((ref_m - offset - 1) % 12) + 1 for offset in (2, 1, 0)]
+        try:
+            baseline_90d = round(
+                sum(CHIRPSPipeline.get_district_monthly_normal(region_id, m) for m in window_months),
+                1,
+            )
         except Exception:
             baseline_90d = 453.6
 
@@ -256,9 +273,12 @@ class DroughtRiskEngine:
             (df_copy["date"].dt.month.isin([6, 7, 8, 9]))
         )
         monsoon_sub = df_copy[monsoon_mask]
-        # Require >= 100 days of monsoon coverage (out of 122 June-September days, ~82%)
+        expected_monsoon_days = 122  # June (30) + July (31) + August (31) + September (30)
+        observed_monsoon_days = int(monsoon_sub.dropna(subset=["rainfall_mm"])["date"].dt.date.nunique())
+        coverage_monsoon_pct = round((observed_monsoon_days / float(expected_monsoon_days)) * 100.0, 1)
+        # Require >= 100 distinct valid days of monsoon coverage (~82%)
         # to ensure we don't calculate seasonal deficit from a small tail window (e.g. 2 days of September)
-        if len(monsoon_sub) >= 100:
+        if observed_monsoon_days >= 100:
             observed_monsoon = float(monsoon_sub["rainfall_mm"].sum())
         else:
             observed_monsoon = None
@@ -271,29 +291,30 @@ class DroughtRiskEngine:
         seasonal_deficit_pct = calculate_rainfall_anomaly(observed_monsoon, baseline_monsoon) if observed_monsoon is not None else None
 
         # 3. Maximum Consecutive Dry Spell Days (< 1.0 mm) and Dry Day Frequency (< 2.5 mm)
+        ref_ts = pd.to_datetime(reference_date)
+        df_upto_ref = df_copy[df_copy["date"] <= ref_ts].sort_values(by="date")
         dry_spell_days = calculate_max_consecutive_dry_days(
-            daily_df, dry_threshold_mm=1.0, window_days=60
+            df_upto_ref, dry_threshold_mm=1.0, window_days=60
         )
 
-        ref_ts = pd.to_datetime(reference_date)
-        start_90d = ref_ts - pd.Timedelta(days=90)
-        sub_90d = df_copy[(df_copy["date"] >= start_90d) & (df_copy["date"] <= ref_ts)]
-        if not sub_90d.empty:
+        start_90d = ref_ts - pd.Timedelta(days=89)
+        sub_90d = df_upto_ref[df_upto_ref["date"] >= start_90d]
+        if sub_90d["rainfall_mm"].notna().any():
             dry_days_count = int((sub_90d["rainfall_mm"] < 2.5).sum())
-            dry_day_frequency_pct = round((dry_days_count / len(sub_90d)) * 100.0, 1)
+            dry_day_frequency_pct = round((dry_days_count / sub_90d["rainfall_mm"].notna().sum()) * 100.0, 1)
         else:
-            dry_day_frequency_pct = 0.0
+            dry_day_frequency_pct = None
 
         # 4. Standardized Precipitation Index (SPI-3)
-        monthly_df = df_copy.set_index("date")["rainfall_mm"].resample("ME").sum()
+        monthly_df = df_upto_ref.set_index("date")["rainfall_mm"].resample("ME").sum(min_count=1)
 
-        if len(monthly_df) < 12:
+        if monthly_df.notna().sum() < 12:
             spi_val = None
             spi_cat = "Insufficient Data"
             spi_status = "data_pending"
         else:
             spi_val, spi_cat, spi_meta = SPIEngine.calculate_spi_3(monthly_df)
-            spi_status = "verified"
+            spi_status = "verified" if spi_val is not None else "data_pending"
 
         # 5. NASA SRTM 30m Terrain Profile
         try:
@@ -340,21 +361,64 @@ class DroughtRiskEngine:
             else "CHIRPS v2.0"
         )
         limitations_90d = (
-            "90-day rainfall data unavailable — insufficient historical coverage in live model cache."
+            f"90-day rainfall data unavailable — insufficient historical coverage in live model cache ({observed_90d_days}/90 valid days observed). Partial sum suppressed to prevent underestimation."
             if (is_live_mode and r_90d is None)
             else (
                 "District representative-point estimate from Open-Meteo operational NWP model analysis (ECMWF IFS / GFS Blend). "
                 "Not an in-situ rain gauge or soil moisture measurement."
                 if is_live_mode
                 else (
-                    "90-day rainfall data unavailable — insufficient observation coverage."
+                    f"90-day rainfall data unavailable — insufficient historical coverage ({observed_90d_days}/90 valid days observed). Partial sum suppressed to prevent underestimation."
                     if r_90d is None
-                    else "Spatial area-weighted sum over validated administrative polygon boundary."
+                    else "Cached representative-point series; polygon aggregation is not established."
                 )
             )
         )
         precip_quality_status: DataQualityStatus = (
             "missing" if r_90d is None else ("provisional" if is_live_mode else "verified")
+        )
+        monsoon_quality_status: DataQualityStatus = (
+            "missing"
+            if seasonal_deficit_pct is None
+            else ("provisional" if observed_monsoon_days < expected_monsoon_days else "verified")
+        )
+        monsoon_limitations = (
+            f"Monsoon departure unavailable ({observed_monsoon_days}/{expected_monsoon_days} valid Jun–Sep days; requires >= 100)."
+            if seasonal_deficit_pct is None
+            else (
+                f"Partial monsoon window ({observed_monsoon_days}/{expected_monsoon_days} valid Jun–Sep days observed). "
+                "IMD classifies departures beyond -59% as Large Deficient / Scanty rainfall."
+                if observed_monsoon_days < expected_monsoon_days
+                else "IMD classifies departures beyond -59% as Large Deficient / Scanty rainfall."
+            )
+        )
+        dry_spell_quality: DataQualityStatus = (
+            "missing"
+            if dry_spell_days is None
+            else ("provisional" if observed_60d_days < 60 else "verified")
+        )
+        dry_spell_limitations = (
+            "No valid observations in 60-day window (0/60 valid days)."
+            if dry_spell_days is None
+            else (
+                f"Partial 60-day window ({observed_60d_days}/60 valid days observed); missing days break consecutive dry streaks."
+                if observed_60d_days < 60
+                else "Consecutive dry spell duration accelerates agricultural topsoil desiccation."
+            )
+        )
+        dry_freq_quality: DataQualityStatus = (
+            "missing"
+            if dry_day_frequency_pct is None
+            else ("provisional" if observed_90d_days < 90 else "verified")
+        )
+        dry_freq_limitations = (
+            "No valid observations in 90-day window (0/90 valid days)."
+            if dry_day_frequency_pct is None
+            else (
+                f"Partial 90-day window ({observed_90d_days}/90 valid days observed); percentage reflects observed days only."
+                if observed_90d_days < 90
+                else "High dry day percentage indicates prolonged absence of effective root-zone wetting."
+            )
         )
 
         # Construct Indicators List
@@ -365,7 +429,7 @@ class DroughtRiskEngine:
                 value=r_90d,
                 units="mm",
                 category=precip_category,
-                calculation_window="90 days (ending 28 Oct 2026)",
+                calculation_window=f"90 days (ending {reference_date})",
                 reference_baseline=f"Historical normal: {baseline_90d} mm",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
@@ -375,6 +439,9 @@ class DroughtRiskEngine:
                 spatial_resolution="0.1° (~11 km) Representative Point" if is_live_mode else "0.05° (~5.3 km)",
                 methodology_version="v2.0-scientific",
                 limitations=limitations_90d,
+                observed_days=observed_90d_days,
+                expected_days=90,
+                coverage_pct=coverage_90d_pct,
                 is_demo_data=is_demo,
                 is_data_available=(r_90d is not None),
             ),
@@ -393,7 +460,14 @@ class DroughtRiskEngine:
                 dataset_version="CHIRPS v2.0 Climatology",
                 spatial_resolution="0.05° (~5.3 km)",
                 methodology_version="v2.0-scientific",
-                limitations="90-day departure uncalculated due to insufficient observation coverage in calculation window." if anomaly_90d is None else "Negative departure indicates acute meteorological precipitation shortfall.",
+                limitations=(
+                    f"90-day departure uncalculated due to insufficient observation coverage in calculation window ({observed_90d_days}/90 valid days observed). Departure suppressed."
+                    if anomaly_90d is None
+                    else "Negative departure indicates acute meteorological precipitation shortfall."
+                ),
+                observed_days=observed_90d_days,
+                expected_days=90,
+                coverage_pct=coverage_90d_pct,
                 is_demo_data=is_demo,
                 is_data_available=(anomaly_90d is not None),
             ),
@@ -407,12 +481,15 @@ class DroughtRiskEngine:
                 reference_baseline=f"30-Year Monsoon Normal: {baseline_monsoon} mm",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status="missing" if seasonal_deficit_pct is None else "verified",
+                quality_status=monsoon_quality_status,
                 data_mode=data_mode,
                 dataset_version="1991–2020 IMD Normals",
                 spatial_resolution="District Administrative Unit",
                 methodology_version="v2.0-scientific",
-                limitations="Monsoon departure uncalculated due to absence of June-September observations in calculation window." if seasonal_deficit_pct is None else "IMD classifies departures beyond -59% as Large Deficient / Scanty rainfall.",
+                limitations=monsoon_limitations,
+                observed_days=observed_monsoon_days,
+                expected_days=expected_monsoon_days,
+                coverage_pct=coverage_monsoon_pct,
                 is_demo_data=is_demo,
                 is_data_available=(seasonal_deficit_pct is not None),
             ),
@@ -445,12 +522,15 @@ class DroughtRiskEngine:
                 reference_baseline="IMD Dry Spell criterion",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status="missing" if dry_spell_days is None else "verified",
+                quality_status=dry_spell_quality,
                 data_mode=data_mode,
                 dataset_version="IMD Operational Criteria",
                 spatial_resolution="District Boundary",
                 methodology_version="v2.0-scientific",
-                limitations="Consecutive dry spell duration accelerates agricultural topsoil desiccation.",
+                limitations=dry_spell_limitations,
+                observed_days=observed_60d_days,
+                expected_days=60,
+                coverage_pct=coverage_60d_pct,
                 is_demo_data=is_demo,
                 is_data_available=(dry_spell_days is not None),
             ),
@@ -464,13 +544,17 @@ class DroughtRiskEngine:
                 reference_baseline="IMD Wet/Dry Standard Threshold (2.5 mm)",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status="verified",
+                quality_status=dry_freq_quality,
                 data_mode=data_mode,
                 dataset_version="IMD Classification Criteria",
                 spatial_resolution="District Boundary",
                 methodology_version="v2.0-scientific",
-                limitations="High dry day percentage indicates prolonged absence of effective root-zone wetting.",
+                limitations=dry_freq_limitations,
+                observed_days=observed_90d_days,
+                expected_days=90,
+                coverage_pct=coverage_90d_pct,
                 is_demo_data=is_demo,
+                is_data_available=(dry_day_frequency_pct is not None),
             ),
         ]
 
@@ -609,7 +693,11 @@ class DroughtRiskEngine:
         # Evaluated strictly on required physical assessment indicators (r_90d, seasonal_deficit, SPI-3),
         # not every optional display metric.
         required_drought_indicators = [r_90d, seasonal_deficit_pct, spi_val]
-        if all(val is not None for val in required_drought_indicators):
+        if (
+            all(val is not None for val in required_drought_indicators)
+            and observed_90d_days == 90
+            and observed_monsoon_days == expected_monsoon_days
+        ):
             data_completeness: DataCompleteness = "complete"
             is_data_available = True
         else:
@@ -640,7 +728,7 @@ class DroughtRiskEngine:
             "Meteorological drought does not equate to confirmed agricultural crop loss without ground crop-cutting surveys.",
             f"Mahoba is located on the crystalline Bundelkhand plateau (mean elevation {mean_elev}m MSL, average slope {slope_avg}°), where low groundwater retention exacerbates rainfall deficits.",
             "Official drought declarations are made under the Disaster Management Act by the State Government of Uttar Pradesh.",
-            "All spatial aggregation is strictly bounded to validated Survey of India / OSM administrative polygon boundaries.",
+            "Cached daily series represent points; district-wide spatial aggregation is not established.",
         ]
 
         if is_historical_replay:
@@ -682,6 +770,18 @@ class DroughtRiskEngine:
             region=district_info["region"],
             is_pilot=district_info.get("is_pilot", False),
         )
+
+        if mode == "verified":
+            # Cached archive inputs are representative-point model estimates.
+            for indicator in indicators:
+                if indicator.indicator_id.startswith("drought_precip_"):
+                    indicator.category = "model_derived" if indicator.category == "observed_measurement" else indicator.category
+                    indicator.quality_status = "historical_model_estimate" if indicator.value is not None else "missing"
+                    indicator.dataset_version = "Open-Meteo historical archive"
+                    indicator.spatial_resolution = "Representative point"
+            sources = [SourceMetadata(**cached_archive_source(data_mode))] + [
+                source for source in sources if source.source_id in ("srtm_dem", "upsdma_imd")
+            ]
 
         return HazardAssessmentResponse(
             location=loc_ref,

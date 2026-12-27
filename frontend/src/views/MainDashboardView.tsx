@@ -56,6 +56,8 @@ export const MainDashboardView: React.FC = () => {
   useEffect(() => {
     let isMounted = true;
     setIsLoading(true);
+    setBackendDashboard(null);
+    setLiveEnvironmental(null);
     const loc = selectedLocation === 'all' ? 'gorakhpur' : selectedLocation;
 
     apiService
@@ -112,11 +114,18 @@ export const MainDashboardView: React.FC = () => {
   };
 
   useEffect(() => {
-    const rangeParam = trendRange === '7' ? '7d' : trendRange === '30' ? '30d' : trendRange === '90' ? '90d' : '365d';
+    let isCurrent = true;
+    setBackendTrends(null);
+    const agg = trendRange === '365' ? 'monthly' : 'daily';
     apiService
-      .fetchRainfallTrends(trendDistrict, rangeParam)
-      .then((data) => setBackendTrends(data))
+      .fetchRainfallTrends(trendDistrict, trendRange, 'verified', agg)
+      .then((data) => {
+        if (isCurrent) setBackendTrends(data);
+      })
       .catch(() => {});
+    return () => {
+      isCurrent = false;
+    };
   }, [trendDistrict, trendRange]);
 
   const gorakhpurData = UP_DISTRICTS_DATA.find((d) => d.id === 'gorakhpur')!;
@@ -154,43 +163,43 @@ export const MainDashboardView: React.FC = () => {
   // Card 1 values (Gorakhpur Current / 7d)
   const card1Val = isBackendLoaded
     ? (card1 && card1.is_data_available && card1.value !== null && card1.value !== undefined ? card1.value.toFixed(1) : card1?.value === 0 ? '0.0' : '--')
-    : gorakhpurData.rainfall7dMm.toString();
+    : '--';
   const card1Delta = isBackendLoaded
     ? (card1?.is_data_available && typeof card1?.delta_percentage === 'number' ? card1.delta_percentage : null)
-    : gorakhpurData.anomalyPct;
+    : null;
   const card1Note = isBackendLoaded
     ? (card1?.context_note || '7-day cumulative rainfall volume')
-    : 'Illustrative development fixture';
+    : 'Waiting for assessment data';
 
   // Card 2 values (Gorakhpur 30d Cumulative)
   const card2Val = isBackendLoaded
     ? (card2 && card2.is_data_available && card2.value !== null && card2.value !== undefined ? card2.value.toFixed(1) : card2?.value === 0 ? '0.0' : '--')
-    : gorakhpurData.rainfall30dMm.toString();
+    : '--';
   const card2Delta = isBackendLoaded
     ? (card2?.is_data_available && typeof card2?.delta_percentage === 'number' ? card2.delta_percentage : null)
-    : 48;
+    : null;
   const card2Note = isBackendLoaded
     ? (card2?.context_note || '30-day cumulative precipitation volume')
-    : 'Illustrative development fixture';
+    : 'Waiting for assessment data';
 
   // Card 3 values (Mahoba 90d)
   const card3Val = isBackendLoaded
     ? (card3 && card3.is_data_available && card3.value !== null && card3.value !== undefined ? card3.value.toFixed(1) : card3?.value === 0 ? '0.0' : '--')
-    : mahobaData.rainfall90dMm.toString();
+    : '--';
   const card3Delta = isBackendLoaded
     ? (card3?.is_data_available && typeof card3?.delta_percentage === 'number' ? card3.delta_percentage : null)
-    : mahobaData.anomalyPct;
+    : null;
   const card3Note = isBackendLoaded
     ? (card3?.context_note || '90-day rainfall volume')
-    : 'Illustrative development fixture';
+    : 'Waiting for assessment data';
 
   // Card 4 values (Mahoba Seasonal Deficit)
   const card4Val = isBackendLoaded
     ? (card4 && card4.is_data_available && card4.value !== null && card4.value !== undefined ? `${card4.value > 0 ? '+' : ''}${card4.value.toFixed(1)}%` : '--%')
-    : `${mahobaData.seasonalDeficitPct}%`;
+    : '--%';
   const card4Note = isBackendLoaded
     ? (card4?.context_note || 'Seasonal precipitation departure')
-    : 'Illustrative development fixture';
+    : 'Waiting for assessment data';
 
   const activeProvenanceMode: DataMode = !isConfiguredPilot
     ? 'DATA_PENDING'
@@ -203,7 +212,7 @@ export const MainDashboardView: React.FC = () => {
   const activeProvenanceSource = activeProvenanceMode === 'LIVE_MODEL'
     ? (liveEnvironmental?.model_name || 'Open-Meteo NWP ECMWF/GFS Blend')
     : activeProvenanceMode === 'CACHED_VERIFIED'
-    ? 'CHIRPS v2.0 & NASA GPM Late Run'
+    ? 'Open-Meteo historical archive (cached point series)'
     : activeProvenanceMode === 'DATA_PENDING'
     ? 'Regional Hierarchy Registry'
     : 'Calibrated Demonstration Fixtures';
@@ -211,7 +220,7 @@ export const MainDashboardView: React.FC = () => {
   const activeProvenanceResolution = activeProvenanceMode === 'LIVE_MODEL'
     ? 'Representative Point at Centroid'
     : activeProvenanceMode === 'CACHED_VERIFIED'
-    ? '0.05° (~5.3 km)'
+    ? 'Representative point'
     : 'Administrative Boundary';
 
   let chartData: RainfallDataPoint[] = getFilteredRainfallData(trendDistrict, trendRange, 'daily');
@@ -552,7 +561,7 @@ export const MainDashboardView: React.FC = () => {
                     ? (card1?.is_data_available ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200')
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
                 }`}>
-                  {isBackendLoaded ? (card1?.is_data_available ? 'Verified' : 'Unavailable') : 'Illustrative'}
+                  {isBackendLoaded ? (card1?.is_data_available ? 'Cached' : 'Unavailable') : 'Unavailable'}
                 </span>
                 <button
                   className="w-7 h-7 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center group-hover:bg-sky-600 group-hover:text-white transition-all"
@@ -608,7 +617,7 @@ export const MainDashboardView: React.FC = () => {
                     ? (card2?.is_data_available ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200')
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
                 }`}>
-                  {isBackendLoaded ? (card2?.is_data_available ? 'Verified' : 'Unavailable') : 'Illustrative'}
+                  {isBackendLoaded ? (card2?.is_data_available ? 'Cached' : 'Unavailable') : 'Unavailable'}
                 </span>
                 <button
                   className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-all"
@@ -664,7 +673,7 @@ export const MainDashboardView: React.FC = () => {
                     ? (card3?.is_data_available ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200')
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
                 }`}>
-                  {isBackendLoaded ? (card3?.is_data_available ? 'Verified' : 'Unavailable') : 'Illustrative'}
+                  {isBackendLoaded ? (card3?.is_data_available ? 'Cached' : 'Unavailable') : 'Unavailable'}
                 </span>
                 <button
                   className="w-7 h-7 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-all"
@@ -722,7 +731,7 @@ export const MainDashboardView: React.FC = () => {
                     ? (card4?.is_data_available ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200')
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
                 }`}>
-                  {isBackendLoaded ? (card4?.is_data_available ? 'Verified' : 'Unavailable') : 'Illustrative'}
+                  {isBackendLoaded ? (card4?.is_data_available ? 'Cached' : 'Unavailable') : 'Unavailable'}
                 </span>
                 <button
                   className="w-7 h-7 rounded-full bg-orange-100 text-orange-700 flex items-center justify-center group-hover:bg-orange-600 group-hover:text-white transition-all"
@@ -885,21 +894,13 @@ export const MainDashboardView: React.FC = () => {
                 <li className="flex items-start space-x-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-600 mt-1.5 shrink-0" />
                   <span>
-                    {!isConfiguredPilot
-                      ? `Observational pipeline for ${activeLocationData.name} (${activeLocationData.region}) is awaiting ingestion.`
-                      : trendDistrict === 'gorakhpur'
-                      ? 'Recent rainfall is significantly higher than historical average for this period.'
-                      : 'Accumulated precipitation is 58% below 10-year seasonal median.'}
+                    {backendDashboard?.recent_alerts?.[0]?.description || 'No current assessment summaries available.'}
                   </span>
                 </li>
                 <li className="flex items-start space-x-2">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 mt-1.5 shrink-0" />
                   <span>
-                    {!isConfiguredPilot
-                      ? 'Zero data bleed: candidate districts do not inherit telemetry or hazard models from pilot zones.'
-                      : trendDistrict === 'gorakhpur'
-                      ? 'Low-lying areas near Rapti river may be more vulnerable.'
-                      : 'Soil moisture depletion indicates emerging agricultural stress in Bundelkhand.'}
+                    Rainfall indicators describe meteorological conditions. Consult official authorities for warnings.
                   </span>
                 </li>
                 <li className="flex items-start space-x-2">
@@ -932,37 +933,14 @@ export const MainDashboardView: React.FC = () => {
               </button>
             </div>
             <div className="mt-3 space-y-2.5">
-              <div
-                onClick={() => {
-                  setSelectedLocation('gorakhpur');
-                  setCurrentRoute('flood');
-                }}
-                className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 hover:border-rose-300 cursor-pointer transition shadow-sm"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-rose-900">High Rainfall Alert</span>
-                  <span className="text-[10px] text-rose-700 bg-rose-100 px-1 rounded font-mono font-semibold">Gorakhpur</span>
+              {(backendDashboard?.recent_alerts ?? []).map(alert => (
+                <div key={alert.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-bold text-slate-900">{alert.title} · {alert.location}</div>
+                  <p className="text-[11px] text-slate-600 mt-0.5">{alert.description}</p>
+                  <p className="text-[10px] text-slate-500">Internal assessment · {alert.issued_at}</p>
                 </div>
-                <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                  Recent rainfall significantly above historical average.
-                </p>
-              </div>
-
-              <div
-                onClick={() => {
-                  setSelectedLocation('mahoba');
-                  setCurrentRoute('drought');
-                }}
-                className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 hover:border-amber-300 cursor-pointer transition shadow-sm"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-900">Drought Watch</span>
-                  <span className="text-[10px] text-amber-800 bg-amber-100 px-1 rounded font-mono font-semibold">Mahoba</span>
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                  Rainfall below historical average for the season.
-                </p>
-              </div>
+              ))}
+              {!backendDashboard?.recent_alerts?.length && <p className="text-xs text-slate-500">No assessment updates available.</p>}
             </div>
           </Card>
 

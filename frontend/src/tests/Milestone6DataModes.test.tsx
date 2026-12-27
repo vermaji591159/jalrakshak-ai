@@ -18,7 +18,7 @@ describe('Milestone 6 — Real-World Data Modes & Data Provenance Badges', () =>
 
     // 2. CACHED_VERIFIED
     const { unmount: u2 } = render(<DataProvenanceBadge mode="CACHED_VERIFIED" />);
-    expect(screen.getByText('CACHED VERIFIED DATA')).toBeInTheDocument();
+    expect(screen.getByText('CACHED DATA')).toBeInTheDocument();
     u2();
 
     // 3. DEMONSTRATION
@@ -49,7 +49,7 @@ describe('Milestone 6 — Real-World Data Modes & Data Provenance Badges', () =>
       />
     );
 
-    const badgeButton = screen.getByText('CACHED VERIFIED DATA');
+    const badgeButton = screen.getByText('CACHED DATA');
     expect(screen.queryByText(/Dataset Provenance/i)).not.toBeInTheDocument();
 
     // Click to open disclosure

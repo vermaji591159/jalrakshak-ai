@@ -114,7 +114,7 @@ describe('Dashboard Verified Data Hydration Regression Tests', () => {
     expect(screen.getByText('+58.7% vs normal')).toBeInTheDocument();
 
     // 3. Confirm all 4 cards show "Verified" badge
-    const verifiedBadges = screen.getAllByText(/^Verified$/i);
+    const verifiedBadges = screen.getAllByText(/^Cached$/i);
     expect(verifiedBadges.length).toBeGreaterThanOrEqual(4);
 
     // 4. Confirm no card has the "Illustrative" badge
@@ -126,28 +126,13 @@ describe('Dashboard Verified Data Hydration Regression Tests', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders offline fallback values with Illustrative labels when API fetch fails', async () => {
+  it('shows unavailable metrics when the API fails', async () => {
     vi.spyOn(apiService, 'fetchDashboard').mockRejectedValue(new Error('Network offline or timeout'));
-
     render(<App />);
-
-    // In offline/failure mode, fixture values are rendered
-    await waitFor(() => {
-      expect(screen.getByText('286')).toBeInTheDocument();
-    });
-
-    expect(screen.getByText('512')).toBeInTheDocument();
-    expect(screen.getByText('62')).toBeInTheDocument();
-    expect(screen.getByText('-72%')).toBeInTheDocument();
-
-    // All 4 summary cards must have the "Illustrative" badge
-    const illustrativeBadges = screen.getAllByText(/^Illustrative$/i);
-    expect(illustrativeBadges.length).toBeGreaterThanOrEqual(4);
-
-    // No card should claim "Verified"
-    expect(screen.queryAllByText(/^Verified$/i)).toHaveLength(0);
-
-    // MainDashboard fallback renders DEMO DATA badge and demonstration disclaimer
-    expect(screen.getAllByText(/DEMO DATA/i).length).toBeGreaterThanOrEqual(1);
+    await waitFor(() => expect(apiService.fetchDashboard).toHaveBeenCalled());
+    expect(screen.queryByText('286')).not.toBeInTheDocument();
+    expect(screen.queryByText('512')).not.toBeInTheDocument();
+    expect(screen.queryByText('62')).not.toBeInTheDocument();
+    expect(screen.getAllByText(/^Unavailable$/i).length).toBeGreaterThanOrEqual(4);
   });
 });

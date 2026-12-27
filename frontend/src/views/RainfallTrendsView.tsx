@@ -12,7 +12,6 @@ import { apiService, RainfallTrendsResponse } from '../services/api';
 import { DataProvenanceBadge } from '../components/common/DataProvenanceBadge';
 import {
   UP_DISTRICTS_DATA,
-  getFilteredRainfallData,
 } from '../data/mockData';
 
 export const RainfallTrendsView: React.FC = () => {
@@ -21,41 +20,60 @@ export const RainfallTrendsView: React.FC = () => {
   const [timePeriod, setTimePeriod] = useState<'1y' | '5y' | '10y'>('1y');
   const [aggregation, setAggregation] = useState<'monthly' | 'weekly' | 'daily'>('monthly');
   const [backendTrends, setBackendTrends] = useState<RainfallTrendsResponse | null>(null);
-  const [, setIsLoading] = useState(false);
-  const [, setFetchError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [showDataTable, setShowDataTable] = useState(false);
 
   const locKey = selectedLocation === 'mahoba' ? 'mahoba' : 'gorakhpur';
   const districtData = UP_DISTRICTS_DATA.find((d) => d.id === locKey)!;
+  const periodDaysMap: Record<'1y' | '5y' | '10y', string> = {
+    '1y': '365',
+    '5y': '1825',
+    '10y': '3650',
+  };
+  const periodLabel = timePeriod === '1y' ? '1 Year (365 days)' : timePeriod === '5y' ? '5 Years (1,825 days)' : '10 Years (3,650 days)';
+  const isMultiYearMonthlyOnly = true;
 
-  const loadTrends = () => {
+  useEffect(() => {
+    let isCurrent = true;
     if (!isConfiguredPilot) {
       setBackendTrends(null);
+      setFetchError(null);
+      setIsLoading(false);
       return;
     }
     setIsLoading(true);
     setFetchError(null);
-    const rangeParam = timePeriod === '1y' ? '30' : timePeriod === '5y' ? '90' : '365';
+    setBackendTrends(null);
+    const rangeParam = periodDaysMap[timePeriod];
+    const requestedAgg = isMultiYearMonthlyOnly ? 'monthly' : aggregation;
     apiService
-      .fetchRainfallTrends(locKey, rangeParam)
-      .then((data) => setBackendTrends(data))
-      .catch((err) => setFetchError(err.message || 'Failed to fetch trends data'))
-      .finally(() => setIsLoading(false));
-  };
+      .fetchRainfallTrends(locKey, rangeParam, 'verified', requestedAgg)
+      .then((data) => {
+        if (isCurrent) setBackendTrends(data);
+      })
+      .catch((err) => {
+        if (isCurrent) setFetchError(err.message || 'Failed to fetch trends data');
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [locKey, timePeriod, aggregation, isConfiguredPilot]);
 
-  useEffect(() => {
-    loadTrends();
-  }, [locKey, timePeriod, isConfiguredPilot]);
+  const effectiveAggregation = backendTrends?.aggregation || (isMultiYearMonthlyOnly ? 'monthly' : aggregation);
+  const isTruncatedWindow =
+    backendTrends?.requested_days != null &&
+    backendTrends?.available_days != null &&
+    backendTrends.available_days < backendTrends.requested_days;
 
-  // Use backend series if available, otherwise fallback fixture
-  let chartSeries: RainfallDataPoint[] = getFilteredRainfallData(locKey, '365', aggregation);
-  if (backendTrends?.series && backendTrends.series.length > 0) {
-    chartSeries = backendTrends.series.map((pt) => ({
-      date: pt.date,
-      rainfall: pt.observed_rainfall_mm ?? 0,
-      historicalAvg: pt.historical_avg_mm,
-    }));
-  }
+  const chartSeries: RainfallDataPoint[] = (backendTrends?.series ?? []).map((pt) => ({
+    date: pt.date,
+    rainfall: pt.observed_rainfall_mm,
+    historicalAvg: pt.historical_avg_mm,
+  }));
 
   const handleExport = (format: 'json' | 'csv') => {
     let content = '';
@@ -69,10 +87,10 @@ export const RainfallTrendsView: React.FC = () => {
           timePeriod,
           aggregation,
           generatedAt: new Date().toISOString(),
-          sources: ['NASA GPM IMERG 0.1° Late Run', 'CHIRPS Daily Station Blended v2.0'],
+          sources: backendTrends?.sources ?? [],
           units: 'mm',
-          is_demo_data: true,
-          data: chartSeries,
+          is_demo_data: backendTrends?.is_demo_data ?? false,
+          data: backendTrends?.series ?? [],
         },
         null,
         2
@@ -82,8 +100,8 @@ export const RainfallTrendsView: React.FC = () => {
     } else {
       content =
         'Date,Observed Rainfall (mm),Historical Average (mm),Data Quality\n' +
-        chartSeries
-          .map((row) => `${row.date},${row.rainfall},${row.historicalAvg},observed`)
+        (backendTrends?.series ?? [])
+          .map((row) => `${row.date},${row.observed_rainfall_mm ?? ''},${row.historical_avg_mm},${row.data_quality}`)
           .join('\n');
       mimeType = 'text/csv';
       ext = 'csv';
@@ -110,15 +128,21 @@ export const RainfallTrendsView: React.FC = () => {
         </div>
         <div className="flex items-center space-x-2 text-[11px] font-mono shrink-0">
           <DataProvenanceBadge
-            mode={backendTrends?.data_mode || (isConfiguredPilot ? 'CACHED_VERIFIED' : 'DATA_PENDING')}
-            source="CHIRPS v2.0 & NASA GPM Late Run"
-            datasetVersion="v2.0"
-            spatialResolution="0.05° (~5.3 km)"
+            mode={backendTrends?.data_mode || 'DATA_PENDING'}
+            source="Open-Meteo historical archive (cached point series)"
+            datasetVersion="Archive API"
+            spatialResolution="Representative point"
             compact
           />
           <span className="text-blue-700 uppercase font-semibold">{locKey}</span>
         </div>
       </div>
+
+      {fetchError && isConfiguredPilot && (
+        <div className="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          Trends unavailable: {fetchError}
+        </div>
+      )}
 
       {/* Candidate District Isolation & Pending Telemetry Banner */}
       {!isConfiguredPilot && (
@@ -214,18 +238,31 @@ export const RainfallTrendsView: React.FC = () => {
           <div className="flex items-center space-x-2">
             <span className="text-slate-600 font-medium">Aggregation:</span>
             <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200">
-              {(['monthly', 'weekly', 'daily'] as const).map((agg) => (
-                <button
-                  key={agg}
-                  onClick={() => setAggregation(agg)}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold capitalize ${
-                    aggregation === agg ? 'bg-cyan-500 text-slate-900 font-bold shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {agg}
-                </button>
-              ))}
+              {(['monthly', 'weekly', 'daily'] as const).map((agg) => {
+                const disabled = isMultiYearMonthlyOnly && agg !== 'monthly';
+                return (
+                  <button
+                    key={agg}
+                    type="button"
+                    disabled={disabled}
+                    title={disabled ? 'Periods of 1 year or longer are aggregated monthly for readable comparison' : undefined}
+                    onClick={() => setAggregation(agg)}
+                    className={`px-2.5 py-1 rounded text-xs font-semibold capitalize ${
+                      effectiveAggregation === agg
+                        ? 'bg-cyan-500 text-slate-900 font-bold shadow-sm'
+                        : disabled
+                        ? 'text-slate-400 cursor-not-allowed'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {agg}
+                  </button>
+                );
+              })}
             </div>
+            <span className="text-[11px] text-slate-500 hidden sm:inline">
+              Monthly aggregation used for 1/5/10-year views
+            </span>
           </div>
         </div>
 
@@ -259,15 +296,25 @@ export const RainfallTrendsView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              {aggregation === 'monthly' ? 'Monthly' : aggregation === 'weekly' ? 'Weekly' : 'Daily'} Rainfall — {districtData.name}
+              {effectiveAggregation === 'monthly' ? 'Monthly' : effectiveAggregation === 'weekly' ? 'Weekly' : 'Daily'} Rainfall — {districtData.name}
             </h3>
             <p className="text-xs text-slate-500">
-              Current Year vs Historical Climatological Average (1991–2020 baseline)
+              {periodLabel} vs Historical Climatological Baseline (1991–2020 normals)
+              {backendTrends?.observation_window ? ` • ${backendTrends.observation_window}` : ''}
             </p>
+            {isTruncatedWindow && (
+              <p className="text-[11px] text-amber-800 mt-0.5 font-medium">
+                Partial history: showing {backendTrends?.available_days} available days out of {backendTrends?.requested_days} requested.
+              </p>
+            )}
           </div>
           <div className="flex items-center space-x-3 text-xs font-mono">
-            <span className="text-slate-500">Coverage: 100%</span>
-            <span className="text-blue-700 font-semibold">CHIRPS v2.0 + GPM</span>
+            <span className="text-slate-500">
+              Coverage: {backendTrends?.data_coverage_pct != null ? `${backendTrends.data_coverage_pct.toFixed(1)}%` : isLoading ? 'Loading…' : 'Unavailable'}
+            </span>
+            <span className="text-blue-700 font-semibold">
+              {backendTrends?.sources?.[0] || 'Source pending'}
+            </span>
           </div>
         </div>
 
@@ -379,64 +426,76 @@ export const RainfallTrendsView: React.FC = () => {
         </Card>
       )}
 
-      {/* 4 Summary Stat Cards matching design */}
+      {/* 4 Summary Stat Cards populated from backend trends response */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-4">
-          <span className="text-xs text-slate-500 font-medium">Total Rainfall</span>
+          <span className="text-xs text-slate-500 font-medium">Total Rainfall ({timePeriod.toUpperCase()})</span>
           <div className="mt-2 text-2xl font-black text-slate-900">
-            {!isConfiguredPilot ? '--' : locKey === 'gorakhpur' ? '1,024' : '230'}{' '}
+            {!isConfiguredPilot || backendTrends?.total_rainfall_mm == null
+              ? '--'
+              : backendTrends.total_rainfall_mm.toLocaleString(undefined, { maximumFractionDigits: 1 })}{' '}
             <span className="text-sm font-semibold text-slate-500">mm</span>
           </div>
           <span
             className={`text-xs font-bold mt-1 block ${
-              !isConfiguredPilot
+              !isConfiguredPilot || backendTrends?.departure_percentage == null
                 ? 'text-slate-500'
-                : locKey === 'gorakhpur'
+                : backendTrends.departure_percentage >= 0
                 ? 'text-emerald-700'
                 : 'text-rose-600'
             }`}
           >
-            {!isConfiguredPilot ? 'Data Pending' : locKey === 'gorakhpur' ? '+16% vs historical' : '-72% vs historical'}
+            {!isConfiguredPilot
+              ? 'Data Pending'
+              : backendTrends?.departure_percentage == null
+              ? 'Unavailable'
+              : `${backendTrends.departure_percentage > 0 ? '+' : ''}${backendTrends.departure_percentage.toFixed(1)}% vs historical`}
           </span>
         </Card>
 
         <Card className="p-4">
-          <span className="text-xs text-slate-500 font-medium">Wet Days (&gt;2.5mm)</span>
+          <span className="text-xs text-slate-500 font-medium">Wet Days (&ge;2.5mm)</span>
           <div className="mt-2 text-2xl font-black text-slate-900">
-            {!isConfiguredPilot ? '--' : locKey === 'gorakhpur' ? '56 days' : '18 days'}
+            {!isConfiguredPilot || backendTrends?.wet_days_count == null
+              ? '--'
+              : `${backendTrends.wet_days_count} days`}
           </div>
-          <span
-            className={`text-xs font-bold mt-1 block ${
-              !isConfiguredPilot
-                ? 'text-slate-500'
-                : locKey === 'gorakhpur'
-                ? 'text-emerald-700'
-                : 'text-rose-600'
-            }`}
-          >
-            {!isConfiguredPilot ? 'Pending Ingestion' : locKey === 'gorakhpur' ? '+12% vs historical' : '-60% vs historical'}
+          <span className="text-xs text-slate-500 font-medium mt-1 block">
+            {!isConfiguredPilot
+              ? 'Pending Ingestion'
+              : backendTrends?.available_days != null
+              ? `Across ${backendTrends.available_days} days`
+              : 'Unavailable'}
           </span>
         </Card>
 
         <Card className="p-4">
           <span className="text-xs text-slate-500 font-medium">Maximum Daily Rainfall</span>
           <div className="mt-2 text-2xl font-black text-blue-700">
-            {!isConfiguredPilot ? '--' : locKey === 'gorakhpur' ? '128' : '48'}{' '}
+            {!isConfiguredPilot || backendTrends?.max_daily_rainfall_mm == null
+              ? '--'
+              : backendTrends.max_daily_rainfall_mm.toFixed(1)}{' '}
             <span className="text-sm font-semibold text-slate-500">mm</span>
           </div>
           <span className="text-xs text-slate-500 font-mono mt-1 block">
-            {!isConfiguredPilot ? 'No station observations' : locKey === 'gorakhpur' ? 'Recorded 25 Aug 2026' : 'Recorded 14 Jul 2026'}
+            {!isConfiguredPilot
+              ? 'No station observations'
+              : backendTrends?.max_daily_date
+              ? `Recorded ${backendTrends.max_daily_date}`
+              : 'Unavailable'}
           </span>
         </Card>
 
         <Card className="p-4">
-          <span className="text-xs text-slate-500 font-medium">Historical Baseline Avg</span>
+          <span className="text-xs text-slate-500 font-medium">Historical Baseline Sum</span>
           <div className="mt-2 text-2xl font-black text-slate-700">
-            {!isConfiguredPilot ? '--' : locKey === 'gorakhpur' ? '867' : '820'}{' '}
+            {!isConfiguredPilot || backendTrends?.historical_baseline_avg_mm == null
+              ? '--'
+              : backendTrends.historical_baseline_avg_mm.toLocaleString(undefined, { maximumFractionDigits: 1 })}{' '}
             <span className="text-sm font-semibold text-slate-500">mm</span>
           </div>
           <span className="text-xs text-slate-500 font-mono mt-1 block">
-            {!isConfiguredPilot ? 'Awaiting Normal Calibration' : '30-Year Series (1991–2020)'}
+            {!isConfiguredPilot ? 'Awaiting Normal Calibration' : '1991–2020 Monthly Normals'}
           </span>
         </Card>
       </div>

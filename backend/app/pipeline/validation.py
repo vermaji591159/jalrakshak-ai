@@ -83,6 +83,7 @@ class DataValidator:
             "initial_rows": len(df),
             "duplicates_removed": 0,
             "missing_dates_filled": 0,
+            "missing_values_count": 0,
             "anomalous_outliers_flagged": 0,
             "date_range": None,
         }
@@ -95,6 +96,9 @@ class DataValidator:
         invalid_dates = clean_df[date_col].isna().sum()
         if invalid_dates > 0:
             clean_df = clean_df.dropna(subset=[date_col])
+
+        if clean_df.empty:
+            raise DataValidationError("No valid date records remain after parsing timestamps")
 
         # Duplicate detection
         dup_count = clean_df.duplicated(subset=[date_col]).sum()
@@ -116,11 +120,10 @@ class DataValidator:
         # Precipitation >= 0 and <= 1500 mm (Cherrapunji 24h record is ~1040mm)
         clean_df[val_col] = pd.to_numeric(clean_df[val_col], errors="coerce")
         
-        # Missing values
+        # Missing values must remain missing (NaN/null) — never silently coerced to 0.0
         missing_count = clean_df[val_col].isna().sum()
         if missing_count > 0:
-            report["missing_dates_filled"] = int(missing_count)
-            clean_df[val_col] = clean_df[val_col].fillna(0.0)
+            report["missing_values_count"] = int(missing_count)
 
         # Negative checks
         negative_mask = clean_df[val_col] < 0.0

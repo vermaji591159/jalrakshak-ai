@@ -78,6 +78,9 @@ class RiskIndicator(BaseModel):
     spatial_resolution: str = "0.05° (~5 km)"
     methodology_version: str = "v2.0-scientific"
     limitations: str
+    observed_days: Optional[int] = None
+    expected_days: Optional[int] = None
+    coverage_pct: Optional[float] = None
     is_demo_data: bool = False
     is_data_available: bool = True
 

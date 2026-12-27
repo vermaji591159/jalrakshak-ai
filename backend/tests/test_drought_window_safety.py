@@ -95,7 +95,9 @@ def test_live_mode_short_window_returns_null_and_missing_status(ingestion_servic
     assert anom90.value is None, f"Expected None for 90d anomaly with 8 days of data, got {anom90.value}"
     assert anom90.quality_status == "missing"
     assert anom90.is_data_available is False
-    assert "uncalculated due to insufficient observation coverage" in anom90.limitations
+    assert anom90.observed_days == 8
+    assert anom90.expected_days == 90
+    assert "8/90 valid days" in anom90.limitations
 
     # Seasonal deficit must be null and missing (no Kharif monsoon data in October 8d window)
     s_def = ind_map["drought_seasonal_deficit"]
@@ -212,14 +214,14 @@ def test_verified_mode_retains_valid_behavior(ingestion_service):
 
     r90 = ind_map["drought_precip_90d_accum"]
     assert r90.value == 719.7
-    assert r90.category == "observed_measurement"
-    assert r90.quality_status == "verified"
+    assert r90.category == "model_derived"
+    assert r90.quality_status == "historical_model_estimate"
     assert r90.is_data_available is True
-    assert "CHIRPS" in r90.dataset_version
+    assert "Open-Meteo" in r90.dataset_version
 
     anom90 = ind_map["drought_precip_90d_anomaly"]
     assert anom90.value is not None
-    assert anom90.quality_status == "verified"
+    assert anom90.quality_status == "historical_model_estimate"
     assert anom90.is_data_available is True
 
     # Kharif monsoon seasonal departure should also be calculated in verified mode

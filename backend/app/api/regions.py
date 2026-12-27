@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..db.session import get_db, is_db_connected
+from ..repositories.region_repo import DefaultRegionRepository
 from ..services.region_service import RegionService
 from ..schemas.regions import (
     RegionSummary,
@@ -48,8 +49,8 @@ def list_regions(
     """
     Returns geographical regions filtered by administrative level, parent, state, or hazard type.
     """
-    return RegionService.list_regions(
-        db=db,
+    repo = DefaultRegionRepository(db=db)
+    return repo.list_regions(
         region_type=region_type,
         parent_id=parent_id,
         state=state,
@@ -66,7 +67,7 @@ def get_region(
     """
     Retrieves full details, metadata, and supported hazards for a specific region ID or code.
     """
-    region = RegionService.get_region_by_identifier(region_id, db=db)
+    region = DefaultRegionRepository(db=db).get_region(region_id)
     if not region:
         raise HTTPException(
             status_code=404,

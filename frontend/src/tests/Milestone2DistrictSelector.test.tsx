@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AppProvider } from '../context/AppContext';
 import { RegionSelector } from '../components/common/RegionSelector';
 import { MainDashboardView } from '../views/MainDashboardView';
@@ -55,12 +55,14 @@ describe('Milestone 2 — Dynamic Multi-Region & District Selector', () => {
     ]);
   });
 
-  it('renders the selector button with active pilot badge by default', () => {
-    render(
+  it('renders the selector button with active pilot badge by default', async () => {
+    await act(async () => {
+      render(
       <AppProvider>
         <RegionSelector />
       </AppProvider>
-    );
+      );
+    });
 
     expect(screen.getByText(/UP :/i)).toBeInTheDocument();
     expect(screen.getByText('Gorakhpur')).toBeInTheDocument();
@@ -68,15 +70,17 @@ describe('Milestone 2 — Dynamic Multi-Region & District Selector', () => {
   });
 
   it('opens cascading dropdown and allows state switching between UP and Bihar', async () => {
-    render(
+    await act(async () => {
+      render(
       <AppProvider>
         <RegionSelector />
       </AppProvider>
-    );
+      );
+    });
 
     // Click trigger button
     const trigger = screen.getByRole('button', { name: /UP :/i });
-    fireEvent.click(trigger);
+    await act(async () => { fireEvent.click(trigger); });
 
     // Verify popover header and state buttons
     expect(screen.getByText(/Administrative Hierarchy/i)).toBeInTheDocument();
@@ -86,7 +90,7 @@ describe('Milestone 2 — Dynamic Multi-Region & District Selector', () => {
     expect(brTab).toBeInTheDocument();
 
     // Click Bihar tab
-    fireEvent.click(brTab);
+    await act(async () => { fireEvent.click(brTab); });
     expect(apiService.fetchRegions).toHaveBeenCalledWith({
       region_type: 'district',
       state: 'BR'
@@ -94,27 +98,29 @@ describe('Milestone 2 — Dynamic Multi-Region & District Selector', () => {
   });
 
   it('selects a candidate district and displays the ingestion pending badge', async () => {
-    render(
+    await act(async () => {
+      render(
       <AppProvider>
         <div>
           <RegionSelector />
           <MainDashboardView />
         </div>
       </AppProvider>
-    );
+      );
+    });
 
     // Open dropdown
     const trigger = screen.getByRole('button', { name: /UP :/i });
-    fireEvent.click(trigger);
+    await act(async () => { fireEvent.click(trigger); });
 
     // Wait for districts to populate
     await waitFor(() => {
-      expect(screen.getByText('Lucknow')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /Lucknow/i }).length).toBeGreaterThan(0);
     });
 
     // Select Lucknow
     const lucknowBtns = screen.getAllByRole('button', { name: /Lucknow/i });
-    fireEvent.click(lucknowBtns[0]);
+    await act(async () => { fireEvent.click(lucknowBtns[0]); });
 
     // Now trigger should display Pending badge and Candidate Ingestion notice in Dashboard
     await waitFor(() => {

@@ -92,21 +92,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Fetch districts for selected state dynamically
   useEffect(() => {
+    let isCurrent = true;
     setIsLoadingDistricts(true);
     setDistrictsError(null);
     const stateCode = selectedState === 'state-uttar-pradesh' ? 'UP' : 'BR';
     apiService
       .fetchRegions({ region_type: 'district', state: stateCode })
       .then((data) => {
+        if (!isCurrent) return;
         const list = Array.isArray(data) ? data : (data as any).regions || [];
         setAvailableDistricts(list);
       })
       .catch((err) => {
+        if (!isCurrent) return;
         setDistrictsError(err?.message || 'Regional hierarchy feed offline');
       })
       .finally(() => {
+        if (!isCurrent) return;
         setIsLoadingDistricts(false);
       });
+    return () => {
+      isCurrent = false;
+    };
   }, [selectedState]);
 
   // Persistent checklist state

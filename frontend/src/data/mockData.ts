@@ -12,8 +12,8 @@ export interface DistrictGeoData {
   lng: number;
   elevationM: number;
   riverBasin: string;
-  floodRisk: 'high' | 'moderate' | 'low';
-  droughtRisk: 'high' | 'moderate' | 'low';
+  floodRisk: 'high' | 'moderate' | 'low' | 'pending' | 'nodata';
+  droughtRisk: 'high' | 'moderate' | 'low' | 'pending' | 'nodata';
   rainfall7dMm: number;
   rainfall30dMm: number;
   rainfall90dMm: number;
@@ -41,7 +41,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: 16,
     anomalyPct: 65,
     spi3: 1.45,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: true,
   },
   {
@@ -60,7 +60,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: -72,
     anomalyPct: -58,
     spi3: -1.84,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: true,
   },
   {
@@ -79,7 +79,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: -5,
     anomalyPct: 4,
     spi3: 0.12,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: false,
   },
   {
@@ -98,7 +98,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: 8,
     anomalyPct: 28,
     spi3: 0.65,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: false,
   },
   {
@@ -117,7 +117,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: 12,
     anomalyPct: 31,
     spi3: 0.72,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: false,
   },
   {
@@ -136,7 +136,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: -64,
     anomalyPct: -45,
     spi3: -1.62,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: false,
   },
   {
@@ -155,7 +155,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: -60,
     anomalyPct: -40,
     spi3: -1.54,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: false,
   },
   {
@@ -174,7 +174,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: 22,
     anomalyPct: 52,
     spi3: 1.38,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: false,
   },
   {
@@ -193,7 +193,7 @@ export const UP_DISTRICTS_DATA: DistrictGeoData[] = [
     seasonalDeficitPct: -10,
     anomalyPct: -6,
     spi3: -0.22,
-    lastUpdated: '28 Oct 2026, 10:30 AM',
+    lastUpdated: 'Demo fixture (28 Oct 2026)',
     isPilot: false,
   },
 ];

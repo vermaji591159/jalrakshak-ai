@@ -8,13 +8,29 @@ import { useApp } from '../context/AppContext';
 import { Card } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { RainfallChart } from '../components/charts/RainfallChart';
-import { apiService, HazardAssessmentResponse } from '../services/api';
+import { apiService, HazardAssessmentResponse, RainfallTrendsResponse } from '../services/api';
 import { DataProvenanceBadge } from '../components/common/DataProvenanceBadge';
 import {
-  UP_DISTRICTS_DATA,
-  getFilteredRainfallData,
   DEMO_DATA_DISCLAIMER,
 } from '../data/mockData';
+
+function classifySpiLabel(spi: number): string {
+  if (spi >= 2.0) return 'Extremely Wet';
+  if (spi >= 1.5) return 'Very Wet';
+  if (spi >= 1.0) return 'Moderately Wet';
+  if (spi >= -1.0) return 'Near Normal';
+  if (spi >= -1.5) return 'Moderately Dry';
+  if (spi >= -2.0) return 'Severely Dry';
+  return 'Extremely Dry';
+}
+
+function classifyDeficitLabel(deficitPct: number): string {
+  if (deficitPct <= -60) return 'Scanty / Large Deficient';
+  if (deficitPct <= -20) return 'Deficient';
+  if (deficitPct <= 19) return 'Normal';
+  if (deficitPct <= 59) return 'Excess';
+  return 'Large Excess';
+}
 
 export const DroughtAssessmentView: React.FC = () => {
   const {
@@ -28,45 +44,59 @@ export const DroughtAssessmentView: React.FC = () => {
   const [viewMode, setViewMode] = useState<'monthly' | 'weekly'>('monthly');
   const [backendData, setBackendData] = useState<HazardAssessmentResponse | null>(null);
   const [, setIsLoading] = useState<boolean>(false);
-  const [, setFetchError] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [trends, setTrends] = useState<RainfallTrendsResponse | null>(null);
+  const [trendsError, setTrendsError] = useState<string | null>(null);
 
-  const districtData = UP_DISTRICTS_DATA.find((d) => d.id === 'mahoba')!;
   const isDroughtPilot = selectedLocation === 'mahoba';
-  const chartSeries = getFilteredRainfallData('mahoba', '365', viewMode === 'monthly' ? 'monthly' : 'weekly');
-
-  const loadBackendDrought = () => {
-    setIsLoading(true);
-    setFetchError(null);
-    apiService
-      .fetchDroughtRisk('mahoba')
-      .then((data) => {
-        setBackendData(data);
-      })
-      .catch((err) => {
-        setFetchError(err.message || 'Failed to fetch backend drought assessment');
-      })
-      .finally(() => {
-        setIsLoading(false);
-      });
-  };
 
   useEffect(() => {
+    let current = true;
+    setTrends(null);
+    setTrendsError(null);
     if (isDroughtPilot) {
-      loadBackendDrought();
+      apiService
+        .fetchRainfallTrends('mahoba', '365', 'verified', viewMode)
+        .then((data) => { if (current) setTrends(data); })
+        .catch((err) => { if (current) setTrendsError(err?.message || 'Rainfall trend unavailable'); });
     }
+    return () => { current = false; };
+  }, [isDroughtPilot, viewMode]);
+
+  const chartSeries = (trends?.series ?? []).map((pt) => ({
+    date: pt.date,
+    rainfall: pt.observed_rainfall_mm,
+    historicalAvg: pt.historical_avg_mm,
+  }));
+
+  useEffect(() => {
+    let current = true;
+    setBackendData(null);
+    setFetchError(null);
+    if (isDroughtPilot) {
+      setIsLoading(true);
+      apiService
+        .fetchDroughtRisk('mahoba', 'verified')
+        .then((data) => { if (current) setBackendData(data); })
+        .catch((err) => { if (current) setFetchError(err.message || 'Failed to fetch backend drought assessment'); })
+        .finally(() => { if (current) setIsLoading(false); });
+    } else {
+      setIsLoading(false);
+    }
+    return () => { current = false; };
   }, [selectedLocation, isDroughtPilot]);
 
   const ind90d = backendData?.indicators.find((i) => i.indicator_id === 'drought_precip_90d_accum' || i.indicator_id === 'mahoba_rain_90d');
-  const r90d = ind90d !== undefined ? ind90d.value : districtData.rainfall90dMm;
+  const r90d = ind90d?.value ?? null;
   const indAnom90d = backendData?.indicators.find((i) => i.indicator_id === 'drought_precip_90d_anomaly' || i.indicator_id === 'mahoba_anomaly_90d');
-  const anom90d = indAnom90d !== undefined ? indAnom90d.value : districtData.anomalyPct;
+  const anom90d = indAnom90d?.value ?? null;
   const indKharif = backendData?.indicators.find((i) => i.indicator_id === 'drought_seasonal_deficit' || i.indicator_id === 'mahoba_kharif_deficit');
-  const kharifDef = indKharif !== undefined ? indKharif.value : districtData.seasonalDeficitPct;
+  const kharifDef = indKharif?.value ?? null;
   const indSpi = backendData?.indicators.find((i) => i.indicator_id === 'drought_spi_3');
-  const spiVal = indSpi !== undefined ? indSpi.value : districtData.spi3;
+  const spiVal = indSpi?.value ?? null;
   const indDryDays = backendData?.indicators.find((i) => i.indicator_id === 'drought_consecutive_dry_days');
-  const dryDaysVal = indDryDays !== undefined ? indDryDays.value : 22;
-  const riskLevel = backendData?.risk_level || 'moderate';
+  const dryDaysVal = indDryDays?.value ?? null;
+  const riskLevel = backendData?.risk_level || 'pending';
 
   return (
     <div className="space-y-6">
@@ -143,11 +173,11 @@ export const DroughtAssessmentView: React.FC = () => {
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <DataProvenanceBadge
-              mode={isDroughtPilot ? (backendData?.data_mode || 'CACHED_VERIFIED') : 'DATA_PENDING'}
-              source={isDroughtPilot ? "CHIRPS v2.0 / 30-Year Climatology (1991–2020)" : "Observational Ingestion Stream Unlinked"}
-              datasetVersion={isDroughtPilot ? "v2.0" : "Pending Ingestion"}
-              spatialResolution={isDroughtPilot ? "0.05° (~5.3 km)" : "WGS84 Centroid Point"}
-              limitations={isDroughtPilot ? "Spatial area-weighted aggregation over Mahoba boundary polygon. SPI-3 calculated via WMO 2-parameter Gamma MLE." : "Scientific Boundary: Candidate districts never inherit or interpolate observational telemetry or risk scores from Gorakhpur or Mahoba."}
+              mode={isDroughtPilot ? (backendData?.data_mode || 'DATA_PENDING') : 'DATA_PENDING'}
+              source={isDroughtPilot ? "Open-Meteo historical archive (cached point series)" : "Observational Ingestion Stream Unlinked"}
+              datasetVersion={isDroughtPilot ? "Archive API" : "Pending Ingestion"}
+              spatialResolution={isDroughtPilot ? "Representative point" : "WGS84 Centroid Point"}
+              limitations={isDroughtPilot ? "Cached point series; district-wide aggregation is not established. SPI-3 calculated via WMO 2-parameter Gamma MLE." : "Scientific Boundary: Candidate districts never inherit or interpolate observational telemetry or risk scores from Gorakhpur or Mahoba."}
             />
             <p className="text-xs text-slate-600">
               {isDroughtPilot
@@ -211,7 +241,7 @@ export const DroughtAssessmentView: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1 font-medium">
-                  {backendData?.primary_risk_driver || 'Rainfall is below historical average for this period.'}
+                  {fetchError ? `Error: ${fetchError}` : (backendData?.primary_risk_driver || 'Assessment not yet available.')}
                 </p>
                 {backendData?.official_advisory && (
                   <div className="mt-2 flex flex-wrap gap-1.5 items-center">
@@ -252,7 +282,9 @@ export const DroughtAssessmentView: React.FC = () => {
                   DATA UNAVAILABLE
                 </span>
               ) : (
-                <span className="text-xs text-rose-600 font-bold">{typeof anom90d === 'number' ? anom90d.toFixed(1) : anom90d}% vs normal</span>
+                <span className={`text-xs font-bold ${typeof anom90d === 'number' && anom90d < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  {typeof anom90d === 'number' ? `${anom90d > 0 ? '+' : ''}${anom90d.toFixed(1)}` : anom90d}% vs normal
+                </span>
               )
             ) : (
               <span className="text-[10px] font-mono text-slate-400">DATA PENDING</span>
@@ -296,7 +328,9 @@ export const DroughtAssessmentView: React.FC = () => {
                   DATA UNAVAILABLE
                 </span>
               ) : (
-                <span className="text-xs text-rose-600 font-bold">Severe</span>
+                <span className={`text-xs font-bold ${typeof kharifDef === 'number' && kharifDef <= -20 ? 'text-rose-600' : 'text-slate-600'}`}>
+                  {typeof kharifDef === 'number' ? classifyDeficitLabel(kharifDef) : 'Computed'}
+                </span>
               )
             ) : (
               <span className="text-[10px] font-mono text-slate-400">DATA PENDING</span>
@@ -341,7 +375,9 @@ export const DroughtAssessmentView: React.FC = () => {
                   <CheckCircle2 className="w-5 h-5" />
                   <span>{dataFreshnessMode === 'stale' ? 'Stale' : 'Updated'}</span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1 font-mono">{districtData.lastUpdated}</p>
+                <p className="text-[11px] text-slate-500 mt-1 font-mono">
+                  {ind90d?.observation_timestamp || 'Unavailable'}
+                </p>
               </>
             ) : (
               <>
@@ -406,12 +442,18 @@ export const DroughtAssessmentView: React.FC = () => {
                   </div>
                 </div>
                 <div className="mt-4">
-                  <RainfallChart
-                    data={chartSeries}
-                    barColor="#d97706"
-                    lineColor="#ea580c"
-                    height={250}
-                  />
+                  {trendsError ? (
+                    <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                      Rainfall trend unavailable: {trendsError}
+                    </div>
+                  ) : (
+                    <RainfallChart
+                      data={chartSeries}
+                      barColor="#d97706"
+                      lineColor="#ea580c"
+                      height={250}
+                    />
+                  )}
                 </div>
               </Card>
             ) : (
@@ -461,18 +503,20 @@ export const DroughtAssessmentView: React.FC = () => {
                 ) : (
                   <div className="mt-3 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs text-slate-700">
                     <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                      <span className="text-slate-500">Kharif Normal Rainfall (10-Yr Baseline)</span>
-                      <span className="font-semibold text-slate-900">820 mm</span>
+                      <span className="text-slate-500">Kharif Normal Rainfall (1991–2020 Baseline)</span>
+                      <span className="font-semibold text-slate-900">845.4 mm</span>
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-slate-200">
-                      <span className="text-slate-500">Observed Monsoon Inflow</span>
-                      <span className="font-semibold text-rose-600">
-                        {typeof r90d === 'number' ? `${r90d.toFixed(1)} mm` : `${r90d} mm`} ({typeof kharifDef === 'number' ? `${kharifDef.toFixed(1)}%` : kharifDef}% Departure)
+                      <span className="text-slate-500">Observed 90-Day Accumulation / Departure</span>
+                      <span className={`font-semibold ${typeof kharifDef === 'number' && kharifDef <= -20 ? 'text-rose-600' : 'text-slate-900'}`}>
+                        {typeof r90d === 'number' ? `${r90d.toFixed(1)} mm` : `${r90d} mm`} ({typeof kharifDef === 'number' ? `${kharifDef > 0 ? '+' : ''}${kharifDef.toFixed(1)}%` : 'Unavailable'} Departure)
                       </span>
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-slate-200">
                       <span className="text-slate-500">Rainfall Category (IMD Standard)</span>
-                      <span className="font-semibold text-rose-600">Scanty / Large Deficient</span>
+                      <span className={`font-semibold ${typeof kharifDef === 'number' && kharifDef <= -20 ? 'text-rose-600' : 'text-slate-900'}`}>
+                        {typeof kharifDef === 'number' ? classifyDeficitLabel(kharifDef) : 'Unavailable'}
+                      </span>
                     </div>
                     <div className="flex justify-between items-center py-1">
                       <span className="text-slate-500">Aquifer Type</span>
@@ -509,10 +553,10 @@ export const DroughtAssessmentView: React.FC = () => {
                       </>
                     ) : (
                       <>
-                        <span className="text-lg font-black text-rose-600">
-                          {typeof spiVal === 'number' ? spiVal.toFixed(2) : spiVal} (Severely Dry)
+                        <span className={`text-lg font-black ${typeof spiVal === 'number' && spiVal <= -1.0 ? 'text-rose-600' : 'text-slate-900'}`}>
+                          {typeof spiVal === 'number' ? `${spiVal.toFixed(2)} (${classifySpiLabel(spiVal)})` : spiVal}
                         </span>
-                        <p className="text-[11px] text-slate-500 mt-1">Calculated over 90-day monsoon window.</p>
+                        <p className="text-[11px] text-slate-500 mt-1">3-month Gamma distribution transformation.</p>
                       </>
                     )}
                   </div>
@@ -525,13 +569,13 @@ export const DroughtAssessmentView: React.FC = () => {
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <span className="text-slate-500 block mb-1">Soil Moisture Stress Proxy</span>
-                    <span className="text-lg font-black text-rose-600">High Agricultural Stress</span>
-                    <p className="text-[11px] text-slate-500 mt-1">Critical stage for rabi sowing preparation.</p>
+                    <span className="text-base font-bold text-slate-500">Not Measured</span>
+                    <p className="text-[11px] text-slate-500 mt-1">Requires in-situ root-zone soil moisture sensors.</p>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                     <span className="text-slate-500 block mb-1">Groundwater Dependency</span>
-                    <span className="text-lg font-black text-amber-700">High / Vulnerable</span>
-                    <p className="text-[11px] text-slate-500 mt-1">Low open-well recharge recorded in Bundelkhand.</p>
+                    <span className="text-base font-bold text-slate-500">Not Measured</span>
+                    <p className="text-[11px] text-slate-500 mt-1">Requires CGWB piezometer or well telemetry.</p>
                   </div>
                 </div>
               </Card>

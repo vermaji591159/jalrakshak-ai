@@ -8,7 +8,7 @@ DATA_SOURCES_REGISTRY: Dict[str, Dict[str, Any]] = {
         "source_name": "NASA GPM IMERG Late Run",
         "full_name": "Integrated Multi-satellitE Retrievals for GPM (Global Precipitation Measurement)",
         "provider": "NASA Earth Science Data Systems / Goddard Space Flight Center",
-        "status": "integrated_baseline",
+        "status": "reference_only",
         "spatial_resolution": "0.1° × 0.1° (~10 km at equator)",
         "temporal_resolution": "Daily aggregated series",
         "dataset_version": "v07B Late Run",
@@ -32,7 +32,7 @@ DATA_SOURCES_REGISTRY: Dict[str, Dict[str, Any]] = {
         "source_name": "CHIRPS Daily Station Blended",
         "full_name": "Climate Hazards Center InfraRed Precipitation with Station Data",
         "provider": "University of California, Santa Barbara (UCSB) / USGS",
-        "status": "integrated_baseline",
+        "status": "reference_only",
         "spatial_resolution": "0.05° × 0.05° (~5.3 km resolution)",
         "temporal_resolution": "Daily gridded series",
         "dataset_version": "v2.0",
@@ -56,7 +56,7 @@ DATA_SOURCES_REGISTRY: Dict[str, Dict[str, Any]] = {
         "source_name": "NASA SRTM 30m Digital Elevation Model",
         "full_name": "Shuttle Radar Topography Mission Global 1 Arc-Second DEM",
         "provider": "NASA Jet Propulsion Laboratory (JPL) / USGS",
-        "status": "integrated_baseline",
+        "status": "reference_only",
         "spatial_resolution": "1 arc-second (~30 meters)",
         "temporal_resolution": "Static baseline topography",
         "dataset_version": "v3.0 void-filled",
@@ -124,8 +124,32 @@ DATA_SOURCES_REGISTRY: Dict[str, Dict[str, Any]] = {
     },
 }
 
+def cached_archive_source(data_mode="CACHED_VERIFIED"):
+    # The supplied audit identifies the cached daily series as point archive data.
+    return {
+        "source_id": "open_meteo_archive",
+        "source_name": "Open-Meteo historical archive (cached point series)",
+        "spatial_resolution": "Representative point",
+        "temporal_resolution": "Daily",
+        "dataset_version": "Archive API",
+        "access_url": "https://open-meteo.com/en/docs/historical-weather-api",
+        "units": "mm/day",
+        "data_mode": data_mode,
+    }
+
+
 def get_all_sources() -> List[Dict[str, Any]]:
-    return list(DATA_SOURCES_REGISTRY.values())
+    return list(DATA_SOURCES_REGISTRY.values()) + [{
+        **cached_archive_source(),
+        "id": "open_meteo_archive",
+        "name": "Open-Meteo historical archive",
+        "status": "cached_point_series",
+        "provider": "Open-Meteo",
+        "historical_extent": "Local cached series",
+        "limitations": "Point estimates; source lineage requires independent validation.",
+    }]
 
 def get_source_by_id(source_id: str) -> Dict[str, Any]:
+    if source_id == "open_meteo_archive":
+        return next(source for source in get_all_sources() if source["source_id"] == source_id)
     return DATA_SOURCES_REGISTRY.get(source_id, {})

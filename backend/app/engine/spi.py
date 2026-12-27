@@ -53,7 +53,7 @@ class SPIEngine:
         cls,
         monthly_series: pd.Series,
         reference_period_slice: Optional[pd.Series] = None
-    ) -> Tuple[float, str, Dict[str, Any]]:
+    ) -> Tuple[Optional[float], str, Dict[str, Any]]:
         """
         Calculates SPI-3 for the latest 3-month period.
         Parameters:
@@ -63,12 +63,12 @@ class SPIEngine:
             (spi_value, category_label, metadata_dict)
         """
         if len(monthly_series) < 3:
-            return 0.0, "Insufficient Data", {"error": "Need at least 3 consecutive months"}
+            return None, "Insufficient Data", {"error": "Need at least 3 consecutive months"}
 
         # 3-month rolling sum
         rolling_3m = monthly_series.rolling(window=3).sum().dropna()
         if rolling_3m.empty:
-            return 0.0, "Insufficient Data", {"error": "Rolling 3-month sums could not be computed"}
+            return None, "Insufficient Data", {"error": "Rolling 3-month sums could not be computed"}
 
         # Use reference series if provided, else use the input series
         fit_data = (

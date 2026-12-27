@@ -214,11 +214,11 @@ def test_hazard_engines_provenance_live_vs_verified():
     m_info = ingestion.get_district_info("mahoba")
 
     daily_df = pd.DataFrame([
-        {"date": pd.to_datetime("2026-10-27"), "rainfall_mm": 25.0},
-        {"date": pd.to_datetime("2026-10-28"), "rainfall_mm": 15.0},
+        {"date": d, "rainfall_mm": 10.0}
+        for d in pd.date_range("2026-09-29", "2026-10-28", freq="D")
     ])
 
-    # 1. Flood Engine in Live Mode
+    # 1. Flood Engine in Live Mode (complete 30-day NWP window)
     flood_live = FloodRiskEngine.evaluate(g_info, daily_df, reference_date="2026-10-28", mode="live")
     ind_flood_live = {i.indicator_id: i for i in flood_live.indicators}
     src_flood_live = {s.source_id: s for s in flood_live.sources}
@@ -247,13 +247,13 @@ def test_hazard_engines_provenance_live_vs_verified():
     ind_flood_ver = {i.indicator_id: i for i in flood_verified.indicators}
     src_flood_ver = {s.source_id: s for s in flood_verified.sources}
 
-    assert ind_flood_ver["flood_precip_7d_accum"].category == "observed_measurement"
-    assert ind_flood_ver["flood_precip_7d_accum"].quality_status == "verified"
-    assert "v07B Late Run" in ind_flood_ver["flood_precip_7d_accum"].dataset_version
-    assert ind_flood_ver["flood_precip_30d_accum"].category == "observed_measurement"
-    assert ind_flood_ver["flood_precip_30d_accum"].quality_status == "verified"
-    assert "nasa_gpm_imerg" in src_flood_ver
-    assert "chirps_daily" in src_flood_ver
+    assert ind_flood_ver["flood_precip_7d_accum"].category == "model_derived"
+    assert ind_flood_ver["flood_precip_7d_accum"].quality_status == "historical_model_estimate"
+    assert "Open-Meteo" in ind_flood_ver["flood_precip_7d_accum"].dataset_version
+    assert ind_flood_ver["flood_precip_30d_accum"].category == "model_derived"
+    assert ind_flood_ver["flood_precip_30d_accum"].quality_status == "historical_model_estimate"
+    assert "nasa_gpm_imerg" not in src_flood_ver
+    assert "open_meteo_archive" in src_flood_ver
 
     # 4. Drought Engine in Verified Mode (with full 90-day verified data)
     verified_df = ingestion.load_daily_rainfall("mahoba", mode="verified")
@@ -261,11 +261,11 @@ def test_hazard_engines_provenance_live_vs_verified():
     ind_drought_ver = {i.indicator_id: i for i in drought_verified.indicators}
     src_drought_ver = {s.source_id: s for s in drought_verified.sources}
 
-    assert ind_drought_ver["drought_precip_90d_accum"].category == "observed_measurement"
-    assert ind_drought_ver["drought_precip_90d_accum"].quality_status == "verified"
+    assert ind_drought_ver["drought_precip_90d_accum"].category == "model_derived"
+    assert ind_drought_ver["drought_precip_90d_accum"].quality_status == "historical_model_estimate"
     assert ind_drought_ver["drought_precip_90d_accum"].value is not None
-    assert "CHIRPS" in ind_drought_ver["drought_precip_90d_accum"].dataset_version
-    assert "chirps_daily" in src_drought_ver
+    assert "Open-Meteo" in ind_drought_ver["drought_precip_90d_accum"].dataset_version
+    assert "open_meteo_archive" in src_drought_ver
 
 
 def test_schema_defaults_and_cache_fallback():

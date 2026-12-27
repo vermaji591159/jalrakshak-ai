@@ -105,7 +105,7 @@ export const NotificationsModal: React.FC = () => {
               <div className="flex-1">
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-bold text-emerald-950">Data Pipeline Refreshed</h4>
-                  <span className="text-[10px] text-emerald-700 font-mono font-semibold">10:30 AM</span>
+                  <span className="text-[10px] text-emerald-700 font-mono font-semibold">Simulated</span>
                 </div>
                 <p className="text-xs text-slate-600 mt-1">
                   NASA GPM IMERG 0.1° gridded run processed with zero anomalies.

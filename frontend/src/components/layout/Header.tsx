@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Search,
   Calendar,
@@ -10,6 +10,7 @@ import { useApp, PILOT_LOCATIONS, DataFreshnessMode } from '../../context/AppCon
 import { PilotLocationId } from '../../types';
 import { RegionSelector } from '../common/RegionSelector';
 import { DataProvenanceBadge } from '../common/DataProvenanceBadge';
+import { formatPilotDateTime, PILOT_TIME_ZONE } from '../../utils/clock';
 
 export const Header: React.FC = () => {
   const {
@@ -24,6 +25,16 @@ export const Header: React.FC = () => {
   } = useApp();
 
   const [showStatusMenu, setShowStatusMenu] = useState(false);
+  const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const timerId = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 15000);
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, []);
 
   return (
     <header className="sticky top-0 z-30 w-full px-3 sm:px-4 lg:px-6 py-2.5 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs flex items-center justify-between gap-2 sm:gap-3 min-w-0">
@@ -92,7 +103,7 @@ export const Header: React.FC = () => {
           <button
             onClick={() => setShowStatusMenu((prev) => !prev)}
             className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 hover:border-slate-300 transition interactive-btn"
-            title="Click to simulate data pipeline states (Fresh / Stale / Loading / Error)"
+            title="Simulate interface status states"
           >
             <span
               className={`w-2 h-2 rounded-full ${
@@ -107,7 +118,7 @@ export const Header: React.FC = () => {
             />
             <span className="font-mono text-[11px] text-slate-700 capitalize hidden sm:inline">
               {dataFreshnessMode === 'fresh'
-                ? 'Demo Data'
+                ? 'Status simulation'
                 : dataFreshnessMode === 'stale'
                 ? 'Stale (>24h)'
                 : dataFreshnessMode === 'loading'
@@ -125,7 +136,7 @@ export const Header: React.FC = () => {
               <div className="mt-1 space-y-1">
                 {(
                   [
-                    { mode: 'fresh', label: 'Fresh Data (28 Oct 2026)', desc: 'Normal verified operational state' },
+                    { mode: 'fresh', label: 'Fresh Data (Simulated)', desc: 'Simulate normal verified operational state' },
                     { mode: 'stale', label: 'Stale Data State', desc: 'Simulate delayed ingest (>24h lag)' },
                     { mode: 'loading', label: 'Loading / Ingesting', desc: 'Simulate telemetry ingestion state' },
                     { mode: 'error', label: 'Pipeline Error State', desc: 'Simulate missing or degraded feed' },
@@ -152,10 +163,16 @@ export const Header: React.FC = () => {
           )}
         </div>
 
-        {/* Live Date / Timestamp Badge */}
-        <div className="hidden xl:flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
+        {/* Live Date / Timestamp Badge (Asia/Kolkata) */}
+        <div
+          className="hidden xl:flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600"
+          title={`Live clock (${PILOT_TIME_ZONE})`}
+          aria-label="Current India Standard Time"
+        >
           <Calendar className="w-3.5 h-3.5 text-blue-600" />
-          <span className="font-mono text-[11px]">28 Oct 2026, 10:30 AM</span>
+          <span className="font-mono text-[11px]" data-testid="header-live-clock">
+            {formatPilotDateTime(currentTime)}
+          </span>
         </div>
 
         {/* Notifications Alert Bell */}

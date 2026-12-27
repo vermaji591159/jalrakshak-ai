@@ -108,62 +108,63 @@
 
 ## 5. Verification & Testing
 
-### Backend Test Suite (Pytest) — 245 Tests Passing
-Validates schema contracts, mathematical calculations, geometry disclaimers, timeout handling, safe error shielding, prompt injection defenses, live NWP caching, advisory validity, and risk completeness:
-```bash
-PYTHONPATH=backend ./backend/venv/bin/pytest backend/tests -v
-```
-**Result**: `245 passed in 5.5s` (100% pass rate).
+The latest local verification passed 264 backend tests and 53 frontend tests. The frontend production build passed. The frontend suite still emits four React `act(...)` warnings in the scientific uploads tests. Backend tests emit two expected warnings.
 
-### Frontend Test Suite (Vitest) — 45 Tests Passing
-Validates full user journey, keyboard navigation, chart filtering, offline fallback, export features, live telemetry refresh, candidate district isolation, and error resilience:
-```bash
-export PATH="/Users/ashish/.local/node-v22/bin:$PATH" && cd frontend && npm test -- --run
-```
-**Result**: `45 passed across 10 test suites in 2.6s` (100% pass rate).
+From the repository root, using the existing working environment:
 
-### Total Test Coverage: 290 Automated Tests (100% Passing)
-
-### Production Build
 ```bash
-export PATH="/Users/ashish/.local/node-v22/bin:$PATH" && cd frontend && npm run build
+cd backend
+./venv/bin/python -m pytest -q
+cd ../frontend
+npm test
+npm run build
 ```
-**Result**: Built cleanly in 1.27s with zero TypeScript compilation errors.
+
+Use `python -m pytest` with the environment's interpreter. The older `backend/.venv` contains stale paths and incomplete dependencies after the workspace move. See `docs/RELIABILITY_VERIFICATION_REPORT.md` for the verification record.
 
 ---
 
 ## 6. How to Run Locally
 
 ### Prerequisites
+
 - Python 3.9+ with `venv`
-- Node.js 18+ (tested with Node 22) and npm
-- (Optional) Docker & Docker Compose
-- (Optional) Ollama with `gemma:4` model
+- Node.js 18+ with npm, tested with Node 22
+- Optional Docker and Docker Compose
+- Optional Ollama with `gemma:4`
 
 ### Option A: Local Development Setup
 
-#### 1. Backend Server Setup
+#### 1. Backend Server
+
+From the repository root, use the existing working environment:
+
+```bash
+cd backend
+./venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+For a fresh checkout without `backend/venv`, create it and install the project dependencies first:
+
 ```bash
 cd backend
 python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-
-# Start FastAPI server on port 8000
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+./venv/bin/python -m pip install -r requirements.txt
 ```
-Interactive Swagger API documentation is available at `http://localhost:8000/docs`.
 
-#### 2. Frontend Server Setup
+The local API documentation is at `http://127.0.0.1:8000/docs`.
+
+#### 2. Frontend Server
+
+In a separate terminal, from the repository root:
+
 ```bash
-# In a separate terminal
 cd frontend
-npm install
-
-# Start Vite dev server on port 5173
+# Run npm ci first only on a fresh checkout without node_modules.
 npm run dev
 ```
-Open `http://localhost:5173` in your browser.
+
+Open `http://localhost:5173`. The development server forwards API requests to the local backend on port 8000.
 
 ---
 

@@ -23,6 +23,8 @@ class RainfallTrendsResponse(BaseModel):
     departure_percentage: Optional[float] = None
     data_coverage_pct: float = 100.0
     is_data_available: bool = True
+    requested_days: Optional[int] = None
+    available_days: Optional[int] = None
     observation_window: str = "Observational records (1991–2026 reference)"
     disclaimer: str = (
         "Historical observational trends only. "

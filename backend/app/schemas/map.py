@@ -15,7 +15,7 @@ class DistrictMapFeature(BaseModel):
     rainfall_anomaly_pct: Optional[float] = None
     spi3: Optional[float] = None
     observation_window: str = "Past 30-day window"
-    source_timestamp: str = "28 Oct 2026, 10:30 AM"
+    source_timestamp: str = "Unavailable"
     data_quality: str = "demo_reference"
     geometry_type: str = "centroid_point"
     geometry_available: bool = False

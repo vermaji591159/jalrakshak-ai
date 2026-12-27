@@ -16,20 +16,20 @@ export interface DataProvenanceBadgeProps {
 
 export const DataProvenanceBadge: React.FC<DataProvenanceBadgeProps> = ({
   mode = 'CACHED_VERIFIED',
-  source = 'CHIRPS v2.0 / NASA GPM Late Run',
-  datasetVersion = 'v2.0',
-  spatialResolution = '0.05° (~5.3 km)',
-  observationPeriod = '1991–2026 Reference Period',
-  lastUpdated = '28 Oct 2026, 10:30 AM',
-  qualityStatus = 'verified',
-  limitations = 'Spatial intersection bounded to official administrative polygon. Meteorological metrics do not calculate river discharge.',
+  source = 'Cached point series; provenance under review',
+  datasetVersion = 'Unconfirmed',
+  spatialResolution = 'Representative point',
+  observationPeriod = 'See assessment window',
+  lastUpdated = 'See source timestamp',
+  qualityStatus = 'Provisional',
+  limitations = 'Point-series indicators do not calculate river discharge or establish district-wide conditions.',
   compact = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
   // Normalize mode
   const cleanMode = (mode || '').toUpperCase().trim();
-  let label = 'CACHED VERIFIED DATA';
+  let label = 'CACHED DATA';
   let badgeStyle = 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/25';
   let dotColor = 'bg-cyan-400';
   let icon = <ShieldCheck className="w-3.5 h-3.5 mr-1 text-cyan-400" />;

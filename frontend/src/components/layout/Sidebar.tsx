@@ -11,6 +11,7 @@ import {
   Activity,
   X,
   Compass,
+  Shield,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { NavigationRoute } from '../../types';
@@ -31,6 +32,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'assistant', label: 'AI Assistant', icon: Sparkles, tag: 'Gemma 4' },
   { id: 'preparedness', label: 'Preparedness', icon: ShieldCheck },
   { id: 'sources', label: 'Data Sources', icon: Database },
+  { id: 'geoshield', label: 'GeoShield', icon: Shield, tag: 'Beta' },
   { id: 'monitoring', label: 'System Monitoring', icon: Activity },
 ];
 

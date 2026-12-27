@@ -14,6 +14,7 @@ from ..core.config import (
     MAX_QUERY_LENGTH,
 )
 from ..core.provenance import DATA_SOURCES_REGISTRY
+from ..providers.ai import AIExplanationProvider, GoogleGemmaProvider, NoOpAIProvider
 from ..schemas.assistant import AssistantChatResponse, GroundedEvidenceItem
 from ..pipeline.ingestion import DataIngestionService
 from .flood_engine import FloodRiskEngine
@@ -105,7 +106,7 @@ class GroundedAssistantEngine:
             elif "varanasi" in q_lower:
                 target_loc = "varanasi"
             else:
-                target_loc = "gorakhpur"
+                target_loc = "all"
 
         evidence_items: List[GroundedEvidenceItem] = []
         indicators_list: List[Dict[str, Any]] = []
@@ -116,7 +117,12 @@ class GroundedAssistantEngine:
         }
 
         is_demo = (mode == "demo")
-        data_mode = "DEMONSTRATION" if is_demo else "CACHED_VERIFIED"
+        if mode == "live":
+            data_mode = "LIVE_MODEL"
+        elif is_demo:
+            data_mode = "DEMONSTRATION"
+        else:
+            data_mode = "CACHED_VERIFIED"
 
         if target_loc == "mahoba":
             district_info = _ingestion_service.get_district_info("mahoba")
@@ -179,6 +185,13 @@ class GroundedAssistantEngine:
                 "Zero data bleed policy enforced: candidate districts do not inherit pilot metrics or rainfall observations.",
             ]
 
+        if mode == "verified" and target_loc in ("gorakhpur", "mahoba"):
+            citations = [
+                "Open-Meteo historical archive (cached point series; provenance requires validation)",
+                "Static terrain benchmark",
+                "UPSDMA / IMD reference registry",
+            ]
+
         return {
             "target_location": target_loc,
             "evidence_items": evidence_items,
@@ -194,51 +207,33 @@ class GroundedAssistantEngine:
     async def query_hosted_gemma_runtime(
         cls,
         prompt: str,
-        system_instruction: str
+        system_instruction: str,
+        provider: Optional[AIExplanationProvider] = None,
     ) -> Tuple[bool, Optional[str]]:
         """
-        Architecture: Google-Hosted Gemma 4 API (gemma-4-26b-a4b-it via Google AI Studio / Gemini API).
-        Requires GEMINI_API_KEY environment variable.
-        If credentials are absent or runtime is unreachable, safely falls back to deterministic grounded synthesis.
+        Delegates optional LLM explanation generation through the replaceable
+        AIExplanationProvider protocol. When no provider is supplied, returns
+        NoOpAIProvider unless GEMINI_API_KEY is explicitly configured.
         """
-        if not GEMINI_API_KEY:
-            logger.debug("Google-Hosted Gemma 4 API key (GEMINI_API_KEY) not configured. Using deterministic grounded synthesis.")
-            return False, None
+        active_provider: AIExplanationProvider
+        if provider is not None:
+            active_provider = provider
+        elif GEMINI_API_KEY:
+            active_provider = GoogleGemmaProvider(
+                api_url=GEMMA_API_URL,
+                model_name=GEMMA_MODEL_NAME,
+                api_key=GEMINI_API_KEY,
+                timeout_seconds=GEMMA_TIMEOUT_SECONDS,
+            )
+        else:
+            active_provider = NoOpAIProvider(model_name=GEMMA_MODEL_NAME)
 
-        endpoint = f"{GEMMA_API_URL.rstrip('/')}/{GEMMA_MODEL_NAME}:generateContent?key={GEMINI_API_KEY}"
-        payload = {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [{"text": f"{system_instruction}\n\nEvidence-Grounded User Inquiry: {prompt}"}]
-                }
-            ],
-            "generationConfig": {
-                "temperature": 0.2,
-                "maxOutputTokens": 512,
-            },
-        }
-        headers = {"Content-Type": "application/json"}
-
-        try:
-            async with httpx.AsyncClient(timeout=GEMMA_TIMEOUT_SECONDS) as client:
-                resp = await client.post(endpoint, json=payload, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    candidates = data.get("candidates", [])
-                    if candidates and isinstance(candidates, list):
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        if parts and "text" in parts[0]:
-                            text = parts[0]["text"]
-                            if text and isinstance(text, str) and text.strip():
-                                return True, text.strip()
-                else:
-                    logger.warning(f"Hosted Gemma 4 API responded with status {resp.status_code}")
-        except (httpx.ConnectError, httpx.TimeoutException, httpx.RequestError) as ex:
-            logger.info(f"Hosted Gemma 4 API endpoint unreachable ({type(ex).__name__}): {ex}")
-        except Exception as general_ex:
-            logger.warning(f"Unexpected error querying hosted Gemma 4 API: {general_ex}")
-
+        result = await active_provider.generate(
+            prompt=f"Evidence-Grounded User Inquiry: {prompt}",
+            system_instruction=system_instruction,
+        )
+        if result.available and result.text:
+            return True, result.text
         return False, None
 
     # Backwards-compatible alias
@@ -398,7 +393,8 @@ class GroundedAssistantEngine:
         cls,
         query: str,
         location: Optional[str] = "gorakhpur",
-        mode: str = "demo"
+        mode: str = "demo",
+        ai_provider: Optional[AIExplanationProvider] = None,
     ) -> AssistantChatResponse:
         """
         Orchestrates prompt screening, evidence retrieval, model query (or honest fallback),
@@ -451,11 +447,18 @@ class GroundedAssistantEngine:
             f"Timestamps: {grounded_data['timestamps']}\n"
         )
 
-        # Attempt call to Gemma 4 runtime
-        runtime_ok, model_reply = await cls.query_local_gemma_runtime(
-            prompt=user_prompt_with_context,
-            system_instruction=system_prompt
-        )
+        # Attempt call via replaceable AIExplanationProvider (or legacy override if patched)
+        if ai_provider is not None:
+            runtime_ok, model_reply = await cls.query_hosted_gemma_runtime(
+                prompt=user_prompt_with_context,
+                system_instruction=system_prompt,
+                provider=ai_provider,
+            )
+        else:
+            runtime_ok, model_reply = await cls.query_local_gemma_runtime(
+                prompt=user_prompt_with_context,
+                system_instruction=system_prompt
+            )
 
         if runtime_ok and model_reply:
             answer = model_reply

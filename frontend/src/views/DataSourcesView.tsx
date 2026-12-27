@@ -28,14 +28,14 @@ const SOURCES_DATA = [
     spatial: '0.1° × 0.1° (~10 km resolution)',
     temporal: 'Daily aggregated series',
     coverage: '2000 – Present (Late Run)',
-    retrieval: 'Verified GPM Late Run observational daily pipeline',
-    operationalStatus: 'Verified Observational Daily Series (0.1° Gridded)',
+    retrieval: 'Reference product; daily integration not established',
+    operationalStatus: 'Reference Only (Not Integrated as Daily Input)',
     datasetVersion: 'v07B Late Run',
     dataMode: 'CACHED_VERIFIED',
     access: 'NASA Earthdata Open Access (https://gpm.nasa.gov/data/imerg)',
     limitations:
       'Passive microwave and infrared estimates calibrate well for regional storm systems but smooth localized convective cloudbursts. Ground validation requires physical gauge telemetry.',
-    tags: ['Precipitation', 'Satellite', 'NASA', 'Verified'],
+    tags: ['Precipitation', 'Satellite', 'NASA', 'Reference'],
     isDemo: false,
   },
   {
@@ -47,14 +47,14 @@ const SOURCES_DATA = [
     spatial: '0.05° × 0.05° (~5.3 km resolution)',
     temporal: 'Daily time-series',
     coverage: '1981 – 2026 (45-year climatology)',
-    retrieval: 'Verified CHIRPS v2.0 satellite-derived station-blended daily observations & 1991–2020 normals',
-    operationalStatus: 'Satellite-Derived Station-Blended Baseline & Climatology (1991–2020)',
+    retrieval: 'Reference product; cached daily series are not verified against raw CHIRPS',
+    operationalStatus: 'Reference Only (1991–2020 Normals Used as Baseline)',
     datasetVersion: 'v2.0',
     dataMode: 'CACHED_VERIFIED',
     access: 'UC Santa Barbara / USGS Open Data (https://www.chc.ucsb.edu/data/chirps)',
     limitations:
       'Satellite infrared precipitation estimates merged with sparse station records. Not direct in-situ ground-truth station observations. Optimal for climatological departure and SPI distributions.',
-    tags: ['Satellite-Derived', 'Blended', 'Precipitation', 'Baseline', 'Drought', 'Verified'],
+    tags: ['Satellite-Derived', 'Blended', 'Precipitation', 'Baseline', 'Drought', 'Reference'],
     isDemo: false,
   },
   {
@@ -66,14 +66,14 @@ const SOURCES_DATA = [
     spatial: '1 arc-second (~30 meter resolution)',
     temporal: 'Static terrain benchmark (Version 3.0 void-filled)',
     coverage: 'Global landmass (60°N – 56°S)',
-    retrieval: 'Verified SRTM 30m terrain distribution sampled inside district polygons',
-    operationalStatus: 'Static Verified Elevation Benchmark',
+    retrieval: 'Static terrain benchmark; full raster aggregation not established',
+    operationalStatus: 'Static Reference Elevation Benchmark',
     datasetVersion: 'v3.0 void-filled',
     dataMode: 'CACHED_VERIFIED',
     access: 'USGS EarthExplorer (https://earthexplorer.usgs.gov/)',
     limitations:
       'Represents digital surface model (DSM) capturing canopy or rooftop tops in urban/forested tracts. Does not reflect newly constructed earthen dykes or municipal stormwater drainage ditches.',
-    tags: ['Elevation', 'Terrain', 'SRTM', 'Static', 'Verified'],
+    tags: ['Elevation', 'Terrain', 'SRTM', 'Static', 'Reference'],
     isDemo: false,
   },
   {
@@ -111,7 +111,7 @@ const SOURCES_DATA = [
     access: 'Government Public Portals (https://upsdma.up.nic.in)',
     limitations:
       'Authoritative source for official emergency evacuation orders. JalRakshak is a decision-support prototype and does not issue or override official government warnings.',
-    tags: ['Official', 'Government', 'Warnings', 'Authority', 'Verified'],
+    tags: ['Official', 'Government', 'Warnings', 'Authority', 'Reference'],
     isDemo: false,
   },
 ];
@@ -119,7 +119,7 @@ const SOURCES_DATA = [
 export const DataSourcesView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'sources' | 'uploads' | 'methodology' | 'indicators' | 'limitations'>('sources');
   const [searchFilter, setSearchFilter] = useState('');
-  const [, setLiveSources] = useState<SourceMetadata[]>([]);
+  const [liveSources, setLiveSources] = useState<SourceMetadata[]>([]);
   const [, setIsLoading] = useState(false);
 
   // Manual Upload State
@@ -190,7 +190,6 @@ export const DataSourcesView: React.FC = () => {
       setUploadResult(res);
       loadHistory();
     } catch (err: any) {
-      console.log('[DEBUG upload error]:', err);
       setUploadError(err.message || 'Dataset upload failed.');
     } finally {
       setIsUploading(false);
@@ -258,12 +257,15 @@ export const DataSourcesView: React.FC = () => {
           <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-start space-x-3 shadow-sm">
             <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
             <div className="leading-relaxed">
-              <strong className="text-slate-900">Data Provenance Integrity Notice:</strong> Datasets below are either
-              locally cached verified climatological baselines (CHIRPS 1981–2024), static terrain benchmarks (SRTM DEM),
-              or reproducible prototype fixtures (simulated GPM daily series). No source is falsely claimed as a live,
-              uninterrupted streaming network feed.
+              <strong className="text-slate-900">Data Provenance Integrity Notice:</strong> The cached pilot daily series are attributed to Open-Meteo historical point estimates in the supplied audit. Independent source validation remains necessary. CHIRPS and GPM are reference products and are not established as integrated daily inputs. Terrain values are static benchmarks.
             </div>
           </div>
+
+          {liveSources.length > 0 && (
+            <div className="text-xs text-slate-600">
+              Source registry connected. Cached series provenance and reference products are described below.
+            </div>
+          )}
 
           {/* Search bar for sources */}
           <div className="p-3 rounded-2xl bg-white border border-slate-200 flex items-center space-x-2.5 max-w-md shadow-sm">

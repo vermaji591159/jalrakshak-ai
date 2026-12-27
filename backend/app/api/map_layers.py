@@ -3,6 +3,8 @@ from typing import List, Dict, Any
 from datetime import datetime, timezone
 
 from ..pipeline.ingestion import DataIngestionService
+from ..engine.flood_engine import FloodRiskEngine
+from ..engine.drought_engine import DroughtRiskEngine
 from ..schemas.map import MapLayersResponse, DistrictMapFeature
 
 router = APIRouter(prefix="/map", tags=["Geospatial Map Layers"])
@@ -16,35 +18,42 @@ def get_map_layers(
     now_iso = datetime.now(timezone.utc).isoformat()
     raw_districts = ingestion_service.get_districts_metadata()
     is_demo = (mode == "demo")
-    data_mode = "DEMONSTRATION" if is_demo else "CACHED_VERIFIED"
+    if mode == "live":
+        data_mode = "LIVE_MODEL"
+    elif is_demo:
+        data_mode = "DEMONSTRATION"
+    else:
+        data_mode = "CACHED_VERIFIED"
 
     district_features: List[DistrictMapFeature] = []
     for d in raw_districts:
         d_id = d["id"]
 
         # Derive indicator values
+        last_updated_label = "28 Oct 2026 (fixture)" if is_demo else "Unavailable"
         if not is_demo:
-            if d_id == "gorakhpur":
-                f_risk = "high"
-                d_risk = "low"
-                anomaly = 65.0
-                spi = 1.45
-                is_avail = True
-                quality = "verified"
-            elif d_id == "mahoba":
-                f_risk = "low"
-                d_risk = "moderate"
-                anomaly = -58.0
-                spi = -1.84
-                is_avail = True
-                quality = "verified"
-            else:
-                f_risk = "pending"
-                d_risk = "pending"
-                anomaly = None
-                spi = None
-                is_avail = False
-                quality = "data_pending"
+            f_risk = d_risk = "pending"
+            anomaly = spi = None
+            is_avail = False
+            quality = "data_pending"
+            if d_id in ("gorakhpur", "mahoba"):
+                info = ingestion_service.get_district_info(d_id)
+                daily = ingestion_service.load_daily_rainfall(d_id, mode=mode)
+                engine = FloodRiskEngine if d_id == "gorakhpur" else DroughtRiskEngine
+                assessment = engine.evaluate(info, daily, mode=mode)
+                indicators = {item.indicator_id: item.value for item in assessment.indicators}
+                if d_id == "gorakhpur":
+                    f_risk = assessment.risk_level
+                    anomaly = indicators.get("flood_precip_7d_anomaly")
+                else:
+                    d_risk = assessment.risk_level
+                    anomaly = indicators.get("drought_precip_90d_anomaly")
+                    spi = indicators.get("drought_spi_3")
+                is_avail = assessment.risk_level not in ("pending", "nodata")
+                quality = "cached_assessment" if is_avail else "data_pending"
+                if is_avail and not daily.empty and daily["rainfall_mm"].notna().any():
+                    valid_dates = daily.loc[daily["rainfall_mm"].notna(), "date"]
+                    last_updated_label = str(valid_dates.max())[:10]
         else:
             is_avail = True
             quality = "demo_reference"
@@ -79,7 +88,7 @@ def get_map_layers(
                 anomaly = 4.0
                 spi = 0.12
 
-        is_polygon = (not is_demo) and (d_id in ["gorakhpur", "mahoba"])
+        is_polygon = False  # This response supplies centroid coordinates only.
         district_features.append(
             DistrictMapFeature(
                 district_id=d["id"],
@@ -98,7 +107,8 @@ def get_map_layers(
                 geometry_type="vector_polygon" if is_polygon else "centroid_point",
                 geometry_available=is_polygon,
                 is_data_available=is_avail,
-                last_updated="28 Oct 2026, 10:30 AM",
+                source_timestamp=last_updated_label,
+                last_updated=last_updated_label,
             )
         )
 
@@ -112,24 +122,12 @@ def get_map_layers(
             "max_lng": 84.8,
         },
         "elevation_source": "NASA SRTM 30m Digital Elevation Model",
-        "precipitation_source": "CHIRPS v2.0 & NASA GPM IMERG Late Run",
+        "precipitation_source": "Illustrative fixtures" if is_demo else "Cached point series; provenance pending independent validation",
     }
 
-    if is_demo:
-        geom_status = "centroid_coordinates_only"
-        geom_avail = False
-        disclaimer = (
-            "District centroid coordinates provided under WGS84 (EPSG:4326). "
-            "Validated district polygon boundaries are unintegrated in prototype. "
-            "Point markers represent regional representative centers and do not imply district-wide uniform ground truth."
-        )
-    else:
-        geom_status = "polygon_and_centroids"
-        geom_avail = True
-        disclaimer = (
-            "Pilot districts (Gorakhpur and Mahoba) are bounded by validated Survey of India / OSM polygon boundaries (EPSG:4326). "
-            "Candidate districts use centroid coordinates pending polygon onboarding."
-        )
+    geom_status = "centroid_coordinates_only"
+    geom_avail = False
+    disclaimer = "District centroid coordinates provided under WGS84. Hazard assessments are available only for the designated pilot and hazard; other values remain pending."
 
     return MapLayersResponse(
         layer_type=layer,

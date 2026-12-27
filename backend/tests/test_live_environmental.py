@@ -473,13 +473,14 @@ def test_flood_engine_mode_live():
     g_info = ingestion.get_district_info("gorakhpur")
 
     daily_df = pd.DataFrame([
-        {"date": pd.to_datetime("2026-10-27"), "rainfall_mm": 20.0},
-        {"date": pd.to_datetime("2026-10-28"), "rainfall_mm": 30.0},
+        {"date": d, "rainfall_mm": 10.0}
+        for d in pd.date_range("2026-09-29", "2026-10-28", freq="D")
     ])
 
     eval_result = FloodRiskEngine.evaluate(g_info, daily_df, reference_date="2026-10-28", mode="live")
     assert eval_result.data_mode == "LIVE_MODEL"
     assert eval_result.is_demo_data is False
+    assert eval_result.data_completeness == "complete"
     source_ids = [s.source_id for s in eval_result.sources]
     assert "open_meteo_forecast" in source_ids
     assert "nasa_gpm_imerg" not in source_ids
@@ -489,9 +490,13 @@ def test_flood_engine_mode_live():
     ind_map = {ind.indicator_id: ind for ind in eval_result.indicators}
     assert ind_map["flood_precip_7d_accum"].category == "model_derived"
     assert ind_map["flood_precip_7d_accum"].quality_status == "provisional"
+    assert ind_map["flood_precip_7d_accum"].observed_days == 7
+    assert ind_map["flood_precip_7d_accum"].expected_days == 7
     assert "Open-Meteo" in ind_map["flood_precip_7d_accum"].dataset_version
     assert ind_map["flood_precip_30d_accum"].category == "model_derived"
     assert ind_map["flood_precip_30d_accum"].quality_status == "provisional"
+    assert ind_map["flood_precip_30d_accum"].observed_days == 30
+    assert ind_map["flood_precip_30d_accum"].expected_days == 30
 
 
 def test_drought_engine_mode_live():

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from ..pipeline.ingestion import DataIngestionService
+from ..pipeline.chirps_pipeline import CHIRPSPipeline
 from ..engine.flood_engine import FloodRiskEngine
 from ..engine.drought_engine import DroughtRiskEngine
 from ..schemas.dashboard import (
@@ -11,7 +12,7 @@ from ..schemas.dashboard import (
     AlertNotice,
 )
 from ..schemas.common import LocationReference, SourceMetadata
-from ..core.provenance import get_all_sources
+from ..core.provenance import get_all_sources, cached_archive_source
 from ..services.region_service import RegionService
 
 router = APIRouter(tags=["Dashboard"])
@@ -57,12 +58,15 @@ def get_dashboard_overview(
     r_90d_anom = next((i for i in drought_eval.indicators if i.indicator_id == "drought_precip_90d_anomaly"), None)
 
     delta_7d = r_7d_anom.value if (r_7d_anom and r_7d_anom.value is not None) else None
-    # Gorakhpur October monthly climatological baseline is 40.2 mm
-    delta_30d = round(((r_30d.value - 40.2) / 40.2) * 100.0, 1) if (r_30d.value is not None) else None
+    try:
+        g_oct_normal = CHIRPSPipeline.get_district_monthly_normal("district-gorakhpur", 10)
+    except Exception:
+        g_oct_normal = 40.2
+    delta_30d = round(((r_30d.value - g_oct_normal) / g_oct_normal) * 100.0, 1) if (r_30d.value is not None and g_oct_normal > 0) else None
     delta_90d = r_90d_anom.value if (r_90d_anom and r_90d_anom.value is not None) else None
 
     # If a specific candidate district is requested and not in pilot list
-    if location and location.lower().strip() not in ["gorakhpur", "mahoba", "all", ""]:
+    if location and location.lower().replace("district-", "").strip() not in ["gorakhpur", "mahoba", "all", ""]:
         clean_loc = location.lower().strip()
         reg = RegionService.get_region_by_identifier(clean_loc)
         reg_name = reg.name if reg else clean_loc.capitalize()
@@ -170,7 +174,7 @@ def get_dashboard_overview(
         if mode == "live":
             disclaimer_text = "JalRakshak AI Decision-Support System. Grounded in Open-Meteo NWP representative-point estimates & 30-year climatological baselines. Not an official statutory forecasting authority."
         elif mode == "verified":
-            disclaimer_text = "JalRakshak AI Decision-Support System. Grounded in validated CHIRPS v2.0 & NASA GPM observational baselines. Not an official statutory forecasting authority."
+            disclaimer_text = "JalRakshak AI Decision-Support System. Based on cached point-series inputs; source attribution and spatial representativeness require independent validation. Not an official statutory forecasting authority."
         else:
             disclaimer_text = "JalRakshak AI Decision-Support Prototype. Grounded in calibrated historical demonstration fixtures. Connect live backend for verified measurements."
 
@@ -190,28 +194,25 @@ def get_dashboard_overview(
         if d["is_pilot"]
     ]
 
-    alerts = [
-        AlertNotice(
-            id="alt-01",
-            title="High Rainfall Alert",
-            location="Gorakhpur",
-            severity="high",
-            description="Recent 7-day rainfall significantly above historical average. Low-lying Rapti basin tracts sensitive.",
-            issued_at="28 Oct 2026, 10:30 AM",
-            is_official_warning=False,
-            source_agency="JalRakshak Engine / GPM Data",
-        ),
-        AlertNotice(
-            id="alt-02",
-            title="Drought Watch",
-            location="Mahoba",
-            severity="moderate",
-            description="Precipitation deficit -72% below historical average for the season. Extended dry spells observed.",
-            issued_at="28 Oct 2026, 10:30 AM",
-            is_official_warning=False,
-            source_agency="JalRakshak Engine / CHIRPS Data",
-        ),
-    ]
+    # These are internal assessment summaries, never official warning bulletins.
+    alerts = []
+    if data_mode != "DATA_PENDING":
+        requested = (location or "all").lower().replace("district-", "").strip()
+        for district, assessment in [("gorakhpur", flood_eval), ("mahoba", drought_eval)]:
+            if requested not in ("", "all", district):
+                continue
+            if assessment.risk_level not in ("high", "moderate"):
+                continue
+            alerts.append(AlertNotice(
+                id=f"assessment-{district}",
+                title=f"{district.capitalize()} {('Flood' if district == 'gorakhpur' else 'Drought')} Assessment",
+                location=district.capitalize(),
+                severity=assessment.risk_level,
+                description=assessment.primary_risk_driver or "See assessment for supporting indicators.",
+                issued_at=assessment.generated_at,
+                is_official_warning=False,
+                source_agency="JalRakshak assessment",
+            ))
 
     sources_list = [
         SourceMetadata(
@@ -226,7 +227,7 @@ def get_dashboard_overview(
             retrieval_timestamp=now_iso,
             license=s.get("license"),
         )
-        for s in get_all_sources()
+        for s in ([cached_archive_source(data_mode)] if mode == "verified" else get_all_sources())
     ]
 
     return DashboardOverviewResponse(

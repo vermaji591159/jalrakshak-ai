@@ -7,7 +7,8 @@ export type NavigationRoute =
   | 'assistant'
   | 'preparedness'
   | 'sources'
-  | 'monitoring';
+  | 'monitoring'
+  | 'geoshield';
 
 export type PilotLocationId = 'gorakhpur' | 'mahoba' | 'all' | string;
 

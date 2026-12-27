@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
 
+from ..core.clock import resolve_reference_date
 from ..pipeline.ingestion import DataIngestionService
 from ..engine.drought_engine import DroughtRiskEngine
 from ..schemas.common import HazardAssessmentResponse
@@ -13,7 +14,10 @@ ingestion_service = DataIngestionService()
 @router.get("/drought", response_model=HazardAssessmentResponse)
 def get_drought_risk(
     location: str = Query("mahoba", description="Target district identifier (e.g. mahoba)"),
-    reference_date: str = Query("2026-10-28", description="Evaluation anchor date (YYYY-MM-DD)"),
+    reference_date: Optional[str] = Query(
+        None,
+        description="Optional evaluation anchor date (YYYY-MM-DD). Defaults to latest valid observation date (or today in Asia/Kolkata if empty).",
+    ),
     mode: str = Query("demo", description="Data mode: 'demo' (prototype fixtures), 'verified' (genuine observations), or 'live' (Open-Meteo forecast)"),
     assessment_timestamp: Optional[str] = Query(None, description="Assessment execution timestamp (ISO 8601 or YYYY-MM-DD). Defaults to current time.")
 ) -> HazardAssessmentResponse:
@@ -28,10 +32,11 @@ def get_drought_risk(
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+    anchor_date = resolve_reference_date(daily_df, reference_date)
     return DroughtRiskEngine.evaluate(
         district_info,
         daily_df,
-        reference_date=reference_date,
+        reference_date=anchor_date,
         mode=mode,
         assessment_timestamp=assessment_timestamp
     )

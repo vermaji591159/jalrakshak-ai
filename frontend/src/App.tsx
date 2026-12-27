@@ -10,6 +10,7 @@ import { AIAssistantView } from './views/AIAssistantView';
 import { PreparednessView } from './views/PreparednessView';
 import { DataSourcesView } from './views/DataSourcesView';
 import { SystemMonitoringView } from './views/SystemMonitoringView';
+import { GeoShieldView } from './views/GeoShieldView';
 
 const RouteRenderer: React.FC = () => {
   const { currentRoute } = useApp();
@@ -33,6 +34,8 @@ const RouteRenderer: React.FC = () => {
       return <DataSourcesView />;
     case 'monitoring':
       return <SystemMonitoringView />;
+    case 'geoshield':
+      return <GeoShieldView />;
     default:
       return <MainDashboardView />;
   }

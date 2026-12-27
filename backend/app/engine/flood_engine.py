@@ -1,11 +1,12 @@
 import pandas as pd
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Literal
 from datetime import datetime, timezone
 
 from .indicators import (
     calculate_cumulative_rainfall,
     calculate_rainfall_anomaly,
     count_wet_days,
+    count_valid_days_in_window,
     calculate_historical_percentile,
 )
 from ..schemas.common import (
@@ -21,6 +22,7 @@ from ..schemas.common import (
 from ..pipeline.srtm_pipeline import SRTMElevationPipeline
 from ..pipeline.official_alerts import OfficialAlertsPipeline
 from ..pipeline.chirps_pipeline import CHIRPSPipeline
+from ..core.provenance import cached_archive_source
 from ..pipeline.spatial_aggregation import SpatialAggregator, SpatialAggregationError
 
 
@@ -64,14 +66,25 @@ class FloodRiskEngine:
         district_slug = district_info["id"].lower().replace("district-", "").strip()
         region_id = f"district-{district_slug}"
 
-        # 1. 7-Day and 30-Day Cumulative Rainfall
-        r_7d = calculate_cumulative_rainfall(daily_df, window_days=7, reference_date=reference_date)
-        r_30d = calculate_cumulative_rainfall(daily_df, window_days=30, reference_date=reference_date)
+        # 1. 7-Day and 30-Day Cumulative Rainfall — require complete daily coverage
+        # so incomplete sums are never presented as complete 7-day or 30-day totals.
+        observed_7d_days = count_valid_days_in_window(daily_df, window_days=7, reference_date=reference_date)
+        observed_30d_days = count_valid_days_in_window(daily_df, window_days=30, reference_date=reference_date)
+        coverage_7d_pct = round((observed_7d_days / 7.0) * 100.0, 1)
+        coverage_30d_pct = round((observed_30d_days / 30.0) * 100.0, 1)
+
+        r_7d = calculate_cumulative_rainfall(
+            daily_df, window_days=7, reference_date=reference_date, min_days=7
+        )
+        r_30d = calculate_cumulative_rainfall(
+            daily_df, window_days=30, reference_date=reference_date, min_days=30
+        )
 
         is_historical_replay = bool(assessment_timestamp and assess_dt.date() < now_dt.date())
+        has_any_valid_obs = (not daily_df.empty) and bool(daily_df["rainfall_mm"].dropna().size > 0)
 
-        # Check for unlinked / missing telemetry in candidate districts or empty datasets
-        if r_7d is None or daily_df.empty or daily_df["rainfall_mm"].dropna().empty or not district_info.get("is_pilot", True):
+        # Check for unlinked / completely empty telemetry in candidate districts or empty datasets
+        if not has_any_valid_obs or not district_info.get("is_pilot", True):
             pending_indicators = [
                 RiskIndicator(
                     indicator_id="flood_precip_7d_accum",
@@ -79,7 +92,7 @@ class FloodRiskEngine:
                     value=None,
                     units="mm",
                     category="observed_measurement",
-                    calculation_window="7 days (ending 28 Oct 2026)",
+                    calculation_window=f"7 days (ending {reference_date})",
                     reference_baseline="Historical 7-day normal awaiting station calibration",
                     observation_timestamp=reference_date,
                     retrieval_timestamp=now_iso,
@@ -197,7 +210,7 @@ class FloodRiskEngine:
                 elevation_m=district_info.get("elevation_m", 84.0),
                 river_basin=district_info.get("river_basin", "Unknown"),
                 region=district_info.get("region", "Unknown"),
-                is_pilot=False,
+                is_pilot=district_info.get("is_pilot", False),
             )
             return HazardAssessmentResponse(
                 location=loc_ref,
@@ -249,15 +262,18 @@ class FloodRiskEngine:
 
         # 3. IMD Heavy Rainfall Days Count (>= 64.5 mm/day) in the 30-day antecedent window
         ref_ts = pd.to_datetime(reference_date)
-        start_30d = ref_ts - pd.Timedelta(days=30)
-        sub_30d = daily_df[(daily_df["date"] >= start_30d) & (daily_df["date"] <= ref_ts)]
-        heavy_rainfall_days = int((sub_30d["rainfall_mm"] >= 64.5).sum()) if not sub_30d.empty else 0
+        df_upto_ref = daily_df.copy()
+        df_upto_ref["date"] = pd.to_datetime(df_upto_ref["date"])
+        df_upto_ref = df_upto_ref[df_upto_ref["date"] <= ref_ts].sort_values(by="date")
+        start_30d = ref_ts - pd.Timedelta(days=29)
+        sub_30d = df_upto_ref[df_upto_ref["date"] >= start_30d]
+        heavy_rainfall_days = int((sub_30d["rainfall_mm"] >= 64.5).sum()) if sub_30d["rainfall_mm"].notna().any() else None
 
         # 4. 7-Day Wet Days Count (>= 2.5 mm)
-        wet_days_7d = count_wet_days(daily_df, threshold_mm=2.5, window_days=7)
+        wet_days_7d = count_wet_days(df_upto_ref, threshold_mm=2.5, window_days=7)
 
-        # 5. Historical Percentile Rank across full observation series
-        rolling_7d_historical = daily_df["rainfall_mm"].rolling(window=7).sum().dropna()
+        # 5. Historical Percentile Rank across observation series up to reference_date
+        rolling_7d_historical = df_upto_ref["rainfall_mm"].rolling(window=7).sum().dropna()
         percentile_7d = calculate_historical_percentile(rolling_7d_historical, r_7d)
 
         # 6. NASA SRTM 30m Terrain Profile
@@ -276,13 +292,29 @@ class FloodRiskEngine:
         is_currently_active = bool(official_adv.get("is_currently_active", False))
 
         # 8. Transparent Risk Classification
-        # High Risk: 7-day rainfall >= 180 mm and terrain vulnerability >= 0.70 OR active official alert is Orange/Red
-        if (r_7d >= 180.0 and terrain_vuln >= 0.70) or (is_adv_valid and alert_lvl in ["Red", "Orange"]) or heavy_rainfall_days >= 2:
+        # - Valid Orange/Red advisory -> high
+        # - Complete 7-day accumulation meeting high threshold -> high
+        # - Observed >= 2 heavy rainfall days -> high
+        # - Complete 7-day accumulation meeting moderate threshold -> moderate
+        # - Complete 7-day & 30-day evidence below thresholds -> low
+        # - Incomplete required windows without a high trigger -> pending (never low)
+        has_complete_flood_windows = (r_7d is not None and r_30d is not None and observed_7d_days == 7 and observed_30d_days == 30)
+        if (
+            (r_7d is not None and r_7d >= 180.0 and terrain_vuln >= 0.70)
+            or (is_adv_valid and alert_lvl in ["Red", "Orange"])
+            or (heavy_rainfall_days is not None and heavy_rainfall_days >= 2)
+        ):
             risk_level = "high"
-        elif r_7d >= 80.0 or (percentile_7d is not None and percentile_7d >= 70.0) or (anomaly_7d is not None and anomaly_7d >= 50.0):
+        elif (
+            (r_7d is not None and r_7d >= 80.0)
+            or (percentile_7d is not None and percentile_7d >= 70.0)
+            or (anomaly_7d is not None and anomaly_7d >= 50.0)
+        ):
             risk_level = "moderate"
-        else:
+        elif has_complete_flood_windows:
             risk_level = "low"
+        else:
+            risk_level = "pending"
 
         # Indicator provenance variables based on operational mode
         is_live_mode = (mode == "live")
@@ -295,10 +327,14 @@ class FloodRiskEngine:
             else "v07B Late Run / v2.0"
         )
         limitations_7d = (
-            "District representative-point estimate from Open-Meteo operational NWP model analysis (ECMWF IFS / GFS Blend). "
-            "Not a spatial polygon average or in-situ river gauge."
-            if is_live_mode
-            else "Spatial area-weighted sum over validated administrative polygon boundary."
+            f"Incomplete 7-day window ({observed_7d_days}/7 valid days observed). Partial sum suppressed to prevent underestimation."
+            if r_7d is None
+            else (
+                "District representative-point estimate from Open-Meteo operational NWP model analysis (ECMWF IFS / GFS Blend). "
+                "Not a spatial polygon average or in-situ river gauge."
+                if is_live_mode
+                else "Cached representative-point series; polygon aggregation is not established."
+            )
         )
         version_30d = (
             "Open-Meteo Forecast API v1.0 (ECMWF IFS / GFS Blend)"
@@ -306,12 +342,30 @@ class FloodRiskEngine:
             else "v2.0"
         )
         limitations_30d = (
-            "Antecedent model-derived precipitation loading from Open-Meteo forecast and analysis cycles."
-            if is_live_mode
-            else "Represents antecedent catchment moisture loading and saturation state."
+            f"Incomplete 30-day window ({observed_30d_days}/30 valid days observed). Partial sum suppressed to prevent underestimation."
+            if r_30d is None
+            else (
+                "Antecedent model-derived precipitation loading from Open-Meteo forecast and analysis cycles."
+                if is_live_mode
+                else "Represents antecedent catchment moisture loading and saturation state."
+            )
         )
         precip_quality_status: DataQualityStatus = (
             "provisional" if is_live_mode else "verified"
+        )
+        heavy_days_quality: DataQualityStatus = (
+            "missing"
+            if heavy_rainfall_days is None
+            else ("provisional" if observed_30d_days < 30 else "verified")
+        )
+        heavy_days_limitations = (
+            f"No valid observations in 30-day window (0/30 valid days)."
+            if heavy_rainfall_days is None
+            else (
+                f"Partial 30-day window ({observed_30d_days}/30 valid days observed); count reflects observed days only."
+                if observed_30d_days < 30
+                else "Identifies flash flood and localized urban waterlogging events."
+            )
         )
 
         # Construct Indicators List
@@ -322,17 +376,21 @@ class FloodRiskEngine:
                 value=r_7d,
                 units="mm",
                 category=precip_category,
-                calculation_window="7 days (ending 28 Oct 2026)",
+                calculation_window=f"7 days (ending {reference_date})",
                 reference_baseline=f"Historical 7-day October normal: {baseline_7d} mm",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status=precip_quality_status,
+                quality_status="missing" if r_7d is None else precip_quality_status,
                 data_mode=data_mode,
                 dataset_version=version_7d,
                 spatial_resolution="0.1° (~11 km) Representative Point" if is_live_mode else "0.05° (~5.3 km)",
                 methodology_version="v2.0-scientific",
                 limitations=limitations_7d,
+                observed_days=observed_7d_days,
+                expected_days=7,
+                coverage_pct=coverage_7d_pct,
                 is_demo_data=is_demo,
+                is_data_available=(r_7d is not None),
             ),
             RiskIndicator(
                 indicator_id="flood_precip_7d_anomaly",
@@ -344,13 +402,21 @@ class FloodRiskEngine:
                 reference_baseline="30-Year Climatological Baseline (1991–2020 Normals)",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status="verified",
+                quality_status="missing" if anomaly_7d is None else "verified",
                 data_mode=data_mode,
                 dataset_version="CHIRPS v2.0 Climatology",
                 spatial_resolution="0.05° (~5.3 km)",
                 methodology_version="v2.0-scientific",
-                limitations="Reflects meteorological departure from 30-year normal. Does not calculate river discharge.",
+                limitations=(
+                    f"Incomplete 7-day window ({observed_7d_days}/7 valid days observed). Anomaly suppressed."
+                    if anomaly_7d is None
+                    else "Reflects meteorological departure from 30-year normal. Does not calculate river discharge."
+                ),
+                observed_days=observed_7d_days,
+                expected_days=7,
+                coverage_pct=coverage_7d_pct,
                 is_demo_data=is_demo,
+                is_data_available=(anomaly_7d is not None),
             ),
             RiskIndicator(
                 indicator_id="flood_precip_30d_accum",
@@ -362,31 +428,39 @@ class FloodRiskEngine:
                 reference_baseline=f"October monthly normal: {monthly_normal} mm",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status=precip_quality_status,
+                quality_status="missing" if r_30d is None else precip_quality_status,
                 data_mode=data_mode,
                 dataset_version=version_30d,
                 spatial_resolution="0.1° (~11 km) Representative Point" if is_live_mode else "0.05° (~5.3 km)",
                 methodology_version="v2.0-scientific",
                 limitations=limitations_30d,
+                observed_days=observed_30d_days,
+                expected_days=30,
+                coverage_pct=coverage_30d_pct,
                 is_demo_data=is_demo,
+                is_data_available=(r_30d is not None),
             ),
             RiskIndicator(
                 indicator_id="flood_heavy_rainfall_days",
                 name="Heavy Rainfall Days (>= 64.5 mm)",
-                value=float(heavy_rainfall_days),
+                value=float(heavy_rainfall_days) if heavy_rainfall_days is not None else None,
                 units="days",
                 category="derived_indicator",
                 calculation_window="30 days",
                 reference_baseline="IMD Heavy Rainfall Standard Threshold (>= 64.5 mm/day)",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status="verified",
+                quality_status=heavy_days_quality,
                 data_mode=data_mode,
                 dataset_version="IMD Classification Criteria",
                 spatial_resolution="District Boundary",
                 methodology_version="v2.0-scientific",
-                limitations="Identifies flash flood and localized urban waterlogging events.",
+                limitations=heavy_days_limitations,
+                observed_days=observed_30d_days,
+                expected_days=30,
+                coverage_pct=coverage_30d_pct,
                 is_demo_data=is_demo,
+                is_data_available=(heavy_rainfall_days is not None),
             ),
             RiskIndicator(
                 indicator_id="flood_terrain_vulnerability",
@@ -416,13 +490,14 @@ class FloodRiskEngine:
                 reference_baseline="Continuous observational 7-day rolling sums",
                 observation_timestamp=reference_date,
                 retrieval_timestamp=now_iso,
-                quality_status="verified",
+                quality_status="missing" if percentile_7d is None else "verified",
                 data_mode=data_mode,
                 dataset_version="CHIRPS v2.0 Empirical Distribution",
                 spatial_resolution="0.05° (~5.3 km)",
                 methodology_version="v2.0-scientific",
                 limitations="Empirical distribution rank. Not a calibrated return period probability.",
                 is_demo_data=is_demo,
+                is_data_available=(percentile_7d is not None),
             ),
         ]
 
@@ -532,12 +607,12 @@ class FloodRiskEngine:
         # Primary risk driver attribution
         if is_adv_valid and alert_lvl in ["Red", "Orange"]:
             primary_risk_driver = f"Official administrative advisory: {official_adv.get('authority')} {alert_lvl} Alert (Bulletin {official_adv.get('bulletin_id')})"
-        elif r_7d >= 180.0 and terrain_vuln >= 0.70:
+        elif r_7d is not None and r_7d >= 180.0 and terrain_vuln >= 0.70:
             primary_risk_driver = f"Hydrological loading: 7-day rainfall ({r_7d:.1f} mm) combined with high terrain vulnerability ({terrain_vuln:.2f})"
-        elif heavy_rainfall_days >= 2:
+        elif heavy_rainfall_days is not None and heavy_rainfall_days >= 2:
             primary_risk_driver = f"Extreme precipitation: {heavy_rainfall_days} heavy rainfall days (>= 64.5 mm/day)"
         elif risk_level == "moderate":
-            if r_7d >= 80.0:
+            if r_7d is not None and r_7d >= 80.0:
                 primary_risk_driver = f"Precipitation loading: 7-day rainfall ({r_7d:.1f} mm) exceeds catchment threshold (80 mm)"
             elif percentile_7d is not None and percentile_7d >= 70.0:
                 primary_risk_driver = f"Historical percentile: 7-day rainfall at {percentile_7d:.1f}th percentile"
@@ -545,6 +620,11 @@ class FloodRiskEngine:
                 primary_risk_driver = f"Climatological anomaly: 7-day rainfall departure ({anomaly_7d:.1f}%)"
             else:
                 primary_risk_driver = "Catchment moisture accumulation"
+        elif risk_level == "pending":
+            primary_risk_driver = (
+                f"Insufficient meteorological coverage in calculation windows "
+                f"(7-day: {observed_7d_days}/7 valid days, 30-day: {observed_30d_days}/30 valid days)"
+            )
         else:
             if not is_adv_valid and official_adv.get("bulletin_id"):
                 primary_risk_driver = f"No active flood hazard triggers (Advisory {official_adv.get('bulletin_id')} expired on {official_adv.get('valid_to')})"
@@ -568,7 +648,7 @@ class FloodRiskEngine:
             "Rainfall accumulation alone does NOT compute water inundation or embankment breaching.",
             "River gauge levels and flood warnings are issued exclusively by Central Water Commission (CWC) and UPSDMA.",
             f"Mean elevation in {district_info['name']} is {mean_elev}m MSL with gentle gradient ({srtm_profile.get('slope_degrees_avg', 0.35)}°) in the {district_info['river_basin']}.",
-            "All spatial aggregation is strictly bounded to validated Survey of India / OSM administrative polygon boundaries.",
+            "Cached daily series represent points; district-wide spatial aggregation is not established.",
         ]
 
         if not is_adv_valid and official_adv.get("bulletin_id"):
@@ -591,6 +671,18 @@ class FloodRiskEngine:
             is_pilot=district_info.get("is_pilot", False),
         )
 
+        if mode == "verified":
+            # Cached archive inputs are representative-point model estimates.
+            for indicator in indicators:
+                if indicator.indicator_id.startswith("flood_precip_"):
+                    indicator.category = "model_derived" if indicator.category == "observed_measurement" else indicator.category
+                    indicator.quality_status = "historical_model_estimate" if indicator.value is not None else "missing"
+                    indicator.dataset_version = "Open-Meteo historical archive"
+                    indicator.spatial_resolution = "Representative point"
+            sources = [SourceMetadata(**cached_archive_source(data_mode))] + [
+                source for source in sources if source.source_id in ("srtm_dem", "upsdma_imd")
+            ]
+
         return HazardAssessmentResponse(
             location=loc_ref,
             hazard="flood",
@@ -601,11 +693,11 @@ class FloodRiskEngine:
             is_historical_replay=is_historical_replay,
             data_mode=data_mode,
             is_demo_data=is_demo,
-            is_data_available=True,
+            is_data_available=has_complete_flood_windows,
             indicators=indicators,
             sources=sources,
             scientific_notes=scientific_notes,
             primary_risk_driver=primary_risk_driver,
-            data_completeness="complete",
+            data_completeness="complete" if has_complete_flood_windows else "partial",
             official_advisory=official_adv_ref,
         )
