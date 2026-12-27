@@ -19,7 +19,7 @@ services:
       - key: DEMO_MODE
         value: "true"
       - key: CORS_ORIGINS
-        value: "https://jalrakshak-frontend-ymzk.onrender.com,http://localhost:5173"
+        value: "https://jalrakshak-frontend-ymzk.onrender.com,https://jalrakshak-ai-ecru.vercel.app,http://localhost:5173"
       # Optional Gemma 4 AI Studio Key for neural explanation layer
       - key: GEMINI_API_KEY
         sync: false
