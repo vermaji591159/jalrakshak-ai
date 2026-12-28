@@ -18,6 +18,8 @@ services:
         value: 10000
       - key: DEMO_MODE
         value: "true"
+      - key: LIVE_DATA_ENABLED
+        value: "true"
       - key: CORS_ORIGINS
         value: "https://jalrakshak-ai-sandy.vercel.app,http://localhost:5173"
       # Optional Gemma 4 AI Studio Key for neural explanation layer

@@ -78,8 +78,8 @@ export const Header: React.FC = () => {
           <DataProvenanceBadge mode={dataMode} compact />
         </div>
 
-        {/* Pilot Location Switcher Pill (Visible on xl+ screens where width is plentiful) */}
-        <div className="hidden xl:flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+        {/* Pilot Location Switcher Pill (Visible on 2xl+ screens to prevent 1280–1440px header crowding) */}
+        <div className="hidden 2xl:flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
           {(['gorakhpur', 'mahoba', 'all'] as PilotLocationId[]).map((locId) => {
             const loc = PILOT_LOCATIONS[locId];
             const isSelected = selectedLocation === locId;
