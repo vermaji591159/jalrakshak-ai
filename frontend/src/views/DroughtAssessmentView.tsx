@@ -43,10 +43,11 @@ export const DroughtAssessmentView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'rainfall' | 'comparison' | 'indicators' | 'sources'>('rainfall');
   const [viewMode, setViewMode] = useState<'monthly' | 'weekly'>('monthly');
   const [backendData, setBackendData] = useState<HazardAssessmentResponse | null>(null);
-  const [, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [trends, setTrends] = useState<RainfallTrendsResponse | null>(null);
   const [trendsError, setTrendsError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
 
   const isDroughtPilot = selectedLocation === 'mahoba';
 
@@ -61,7 +62,7 @@ export const DroughtAssessmentView: React.FC = () => {
         .catch((err) => { if (current) setTrendsError(err?.message || 'Rainfall trend unavailable'); });
     }
     return () => { current = false; };
-  }, [isDroughtPilot, viewMode]);
+  }, [isDroughtPilot, viewMode, reloadNonce]);
 
   const chartSeries = (trends?.series ?? []).map((pt) => ({
     date: pt.date,
@@ -84,7 +85,7 @@ export const DroughtAssessmentView: React.FC = () => {
       setIsLoading(false);
     }
     return () => { current = false; };
-  }, [selectedLocation, isDroughtPilot]);
+  }, [selectedLocation, isDroughtPilot, reloadNonce]);
 
   const ind90d = backendData?.indicators.find((i) => i.indicator_id === 'drought_precip_90d_accum' || i.indicator_id === 'mahoba_rain_90d');
   const r90d = ind90d?.value ?? null;
@@ -127,6 +128,26 @@ export const DroughtAssessmentView: React.FC = () => {
           <span className="font-mono text-[10px] uppercase font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded border border-purple-300 shrink-0">
             Historical Simulation
           </span>
+        </div>
+      )}
+
+      {/* Backend wake-up / retry banner for Render free-tier cold starts */}
+      {isDroughtPilot && isLoading && !backendData && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center space-x-2">
+          <span className="w-2 h-2 rounded-full bg-amber-600 animate-ping shrink-0" />
+          <span>Connecting to backend… (free-tier hosting may take 30–60s to wake up after idle)</span>
+        </div>
+      )}
+      {isDroughtPilot && (fetchError || trendsError) && !isLoading && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-2">
+          <span>Unable to reach backend: {fetchError || trendsError}</span>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 transition"
+          >
+            Retry
+          </button>
         </div>
       )}
 

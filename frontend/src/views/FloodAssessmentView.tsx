@@ -30,9 +30,10 @@ export const FloodAssessmentView: React.FC = () => {
   const [selectedLayer, setSelectedLayer] = useState<'rainfall' | 'river' | 'elevation' | 'boundary'>('rainfall');
   const [timeRange, setTimeRange] = useState<'7' | '30' | '90' | '365'>('30');
   const [backendData, setBackendData] = useState<HazardAssessmentResponse | null>(null);
-  const [, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [trendsError, setTrendsError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
 
   const districtData = UP_DISTRICTS_DATA.find((d) => d.id === 'gorakhpur')!;
   const isFloodPilot = selectedLocation === 'gorakhpur';
@@ -48,7 +49,7 @@ export const FloodAssessmentView: React.FC = () => {
         .catch(err => { if (current) setTrendsError(err?.message || 'Rainfall trend unavailable'); });
     }
     return () => { current = false; };
-  }, [isFloodPilot, timeRange]);
+  }, [isFloodPilot, timeRange, reloadNonce]);
   const chartSeries = (trends?.series ?? []).map(point => ({
     date: point.date, rainfall: point.observed_rainfall_mm, historicalAvg: point.historical_avg_mm,
   }));
@@ -67,7 +68,7 @@ export const FloodAssessmentView: React.FC = () => {
       setIsLoading(false);
     }
     return () => { current = false; };
-  }, [isFloodPilot]);
+  }, [isFloodPilot, reloadNonce]);
 
   const indicator = (id: string) => backendData?.indicators.find(i => i.indicator_id === id)?.value ?? null;
   const r7d = indicator('flood_precip_7d_accum');
@@ -103,6 +104,26 @@ export const FloodAssessmentView: React.FC = () => {
           {isFloodPilot ? 'PILOT: GORAKHPUR' : `CANDIDATE: ${activeLocationData.name.toUpperCase()}`}
         </span>
       </div>
+
+      {/* Backend wake-up / retry banner for Render free-tier cold starts */}
+      {isFloodPilot && isLoading && !backendData && (
+        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center space-x-2">
+          <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping shrink-0" />
+          <span>Connecting to backend… (free-tier hosting may take 30–60s to wake up after idle)</span>
+        </div>
+      )}
+      {isFloodPilot && (fetchError || trendsError) && !isLoading && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-2">
+          <span>Unable to reach backend: {fetchError || trendsError}</span>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 transition"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Scope Alert when a candidate district or non-flood district is active */}
       {!isFloodPilot && (
