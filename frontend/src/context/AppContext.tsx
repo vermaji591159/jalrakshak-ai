@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { NavigationRoute, PilotLocationId, PilotLocation, RegionSummary, DataMode } from '../types';
 import { apiService } from '../services/api';
 
@@ -38,6 +38,7 @@ export const PILOT_LOCATIONS: Record<string, PilotLocation> = {
 };
 
 export type DataFreshnessMode = 'fresh' | 'stale' | 'loading' | 'error';
+export type BackendConnectionStatus = 'checking' | 'online' | 'waking' | 'offline';
 
 interface AppContextType {
   currentRoute: NavigationRoute;
@@ -65,6 +66,10 @@ interface AppContextType {
   setActiveMapLayer: (layer: 'flood' | 'drought' | 'rainfall' | 'elevation') => void;
   checklistState: Record<string, boolean>;
   toggleChecklistItem: (id: string) => void;
+  backendStatus: BackendConnectionStatus;
+  backendLastChecked: string | null;
+  backendReconnectVersion: number;
+  wakeBackend: () => Promise<boolean>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -89,6 +94,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [dataFreshnessMode, setDataFreshnessMode] = useState<DataFreshnessMode>('fresh');
   const [activeMapLayer, setActiveMapLayer] = useState<'flood' | 'drought' | 'rainfall' | 'elevation'>('flood');
+  const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>('checking');
+  const [backendLastChecked, setBackendLastChecked] = useState<string | null>(null);
+  const [backendReconnectVersion, setBackendReconnectVersion] = useState<number>(0);
+  const isWakingRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Quiet initial backend health probe on mount
+  useEffect(() => {
+    let active = true;
+    apiService
+      .fetchHealth()
+      .then((res) => {
+        if (!active) return;
+        const ok = res?.status === 'healthy' || res?.api_status === 'online';
+        setBackendStatus(ok ? 'online' : 'offline');
+        setBackendLastChecked(new Date().toISOString());
+      })
+      .catch(() => {
+        if (!active) return;
+        setBackendStatus('offline');
+        setBackendLastChecked(new Date().toISOString());
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // One-click wake/reconnect: pings /health (up to 3 attempts) and triggers view reloads once awake
+  const wakeBackend = useCallback(async (): Promise<boolean> => {
+    if (isWakingRef.current) return false;
+    isWakingRef.current = true;
+    if (isMountedRef.current) setBackendStatus('waking');
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await apiService.fetchHealth();
+          if (res?.status === 'healthy' || res?.api_status === 'online') {
+            if (isMountedRef.current) {
+              setBackendStatus('online');
+              setBackendLastChecked(new Date().toISOString());
+              setBackendReconnectVersion((v) => v + 1);
+            }
+            return true;
+          }
+        } catch {
+          if (attempt < 2) {
+            await new Promise((resolve) => window.setTimeout(resolve, 4000));
+          }
+        }
+      }
+      if (isMountedRef.current) {
+        setBackendStatus('offline');
+        setBackendLastChecked(new Date().toISOString());
+      }
+      return false;
+    } finally {
+      isWakingRef.current = false;
+    }
+  }, []);
 
   // Fetch districts for selected state dynamically
   useEffect(() => {
@@ -114,7 +185,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       isCurrent = false;
     };
-  }, [selectedState]);
+  }, [selectedState, backendReconnectVersion]);
 
   // Persistent checklist state
   const [checklistState, setChecklistState] = useState<Record<string, boolean>>(() => {
@@ -215,6 +286,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveMapLayer,
         checklistState,
         toggleChecklistItem,
+        backendStatus,
+        backendLastChecked,
+        backendReconnectVersion,
+        wakeBackend,
       }}
     >
       {children}

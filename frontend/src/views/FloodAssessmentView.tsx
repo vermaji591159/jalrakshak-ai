@@ -25,6 +25,7 @@ export const FloodAssessmentView: React.FC = () => {
     setCurrentRoute,
     dataFreshnessMode,
     activeLocationData,
+    backendReconnectVersion,
   } = useApp();
   const [activeTab, setActiveTab] = useState<'trend' | 'geo' | 'risk' | 'sources'>('trend');
   const [selectedLayer, setSelectedLayer] = useState<'rainfall' | 'river' | 'elevation' | 'boundary'>('rainfall');
@@ -49,7 +50,7 @@ export const FloodAssessmentView: React.FC = () => {
         .catch(err => { if (current) setTrendsError(err?.message || 'Rainfall trend unavailable'); });
     }
     return () => { current = false; };
-  }, [isFloodPilot, timeRange, reloadNonce]);
+  }, [isFloodPilot, timeRange, reloadNonce, backendReconnectVersion]);
   const chartSeries = (trends?.series ?? []).map(point => ({
     date: point.date, rainfall: point.observed_rainfall_mm, historicalAvg: point.historical_avg_mm,
   }));
@@ -68,7 +69,7 @@ export const FloodAssessmentView: React.FC = () => {
       setIsLoading(false);
     }
     return () => { current = false; };
-  }, [isFloodPilot, reloadNonce]);
+  }, [isFloodPilot, reloadNonce, backendReconnectVersion]);
 
   const indicator = (id: string) => backendData?.indicators.find(i => i.indicator_id === id)?.value ?? null;
   const r7d = indicator('flood_precip_7d_accum');

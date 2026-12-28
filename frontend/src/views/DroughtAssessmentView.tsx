@@ -39,6 +39,7 @@ export const DroughtAssessmentView: React.FC = () => {
     setCurrentRoute,
     dataFreshnessMode,
     activeLocationData,
+    backendReconnectVersion,
   } = useApp();
   const [activeTab, setActiveTab] = useState<'rainfall' | 'comparison' | 'indicators' | 'sources'>('rainfall');
   const [viewMode, setViewMode] = useState<'monthly' | 'weekly'>('monthly');
@@ -62,7 +63,7 @@ export const DroughtAssessmentView: React.FC = () => {
         .catch((err) => { if (current) setTrendsError(err?.message || 'Rainfall trend unavailable'); });
     }
     return () => { current = false; };
-  }, [isDroughtPilot, viewMode, reloadNonce]);
+  }, [isDroughtPilot, viewMode, reloadNonce, backendReconnectVersion]);
 
   const chartSeries = (trends?.series ?? []).map((pt) => ({
     date: pt.date,
@@ -85,7 +86,7 @@ export const DroughtAssessmentView: React.FC = () => {
       setIsLoading(false);
     }
     return () => { current = false; };
-  }, [selectedLocation, isDroughtPilot, reloadNonce]);
+  }, [selectedLocation, isDroughtPilot, reloadNonce, backendReconnectVersion]);
 
   const ind90d = backendData?.indicators.find((i) => i.indicator_id === 'drought_precip_90d_accum' || i.indicator_id === 'mahoba_rain_90d');
   const r90d = ind90d?.value ?? null;

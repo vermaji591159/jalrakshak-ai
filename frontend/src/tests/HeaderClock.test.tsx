@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import React from 'react';
 import { Header } from '../components/layout/Header';
 import { AppProvider } from '../context/AppContext';
@@ -34,6 +34,7 @@ describe('Header live Asia/Kolkata clock & simulation separation', () => {
     vi.setSystemTime(new Date('2026-12-27T18:29:30Z')); // 27 Dec 2026, 11:59 PM IST
     const clearIntervalSpy = vi.spyOn(window, 'clearInterval');
     vi.spyOn(apiService, 'fetchRegions').mockResolvedValue([]);
+    vi.spyOn(apiService, 'fetchHealth').mockResolvedValue({ status: 'healthy', api_status: 'online' } as any);
 
     const { unmount } = render(
       <AppProvider>
@@ -61,5 +62,32 @@ describe('Header live Asia/Kolkata clock & simulation separation', () => {
     // Unmount cleans up interval timer
     unmount();
     expect(clearIntervalSpy).toHaveBeenCalled();
+  });
+
+  it('shows Wake Backend when offline and reconnects automatically on click', async () => {
+    const regionsSpy = vi.spyOn(apiService, 'fetchRegions').mockResolvedValue([]);
+    const healthSpy = vi
+      .spyOn(apiService, 'fetchHealth')
+      .mockRejectedValueOnce(new Error('backend asleep'))
+      .mockResolvedValueOnce({ status: 'healthy', api_status: 'online' } as any);
+
+    render(
+      <AppProvider>
+        <Header />
+      </AppProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('backend-wake-button')).toHaveTextContent('Wake Backend');
+    });
+
+    const initialRegionCalls = regionsSpy.mock.calls.length;
+    fireEvent.click(screen.getByTestId('backend-wake-button'));
+
+    await waitFor(() => {
+      expect(healthSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('backend-wake-button')).toHaveTextContent('Backend Live');
+    });
+    expect(regionsSpy.mock.calls.length).toBeGreaterThan(initialRegionCalls);
   });
 });

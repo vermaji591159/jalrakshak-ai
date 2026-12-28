@@ -257,7 +257,7 @@ const RealDataPanel: React.FC<{ location: string; kind: 'population' | 'soil' | 
 };
 
 export const GeoShieldView: React.FC = () => {
-  const { selectedLocation, setSelectedLocation, activeLocationData } = useApp();
+  const { selectedLocation, setSelectedLocation, activeLocationData, backendReconnectVersion } = useApp();
   const effectiveLocation = selectedLocation === 'all' ? 'gorakhpur' : selectedLocation;
 
   const [activeTab, setActiveTab] = useState<GeoShieldTab>('status');
@@ -447,7 +447,7 @@ export const GeoShieldView: React.FC = () => {
     return () => {
       isCurrent = false;
     };
-  }, [activeTab, effectiveLocation, reloadNonce, appliedOriginNodeId, alertsScope]);
+  }, [activeTab, effectiveLocation, reloadNonce, appliedOriginNodeId, alertsScope, backendReconnectVersion]);
 
   const handleGenerateDraft = async (e: React.FormEvent) => {
     e.preventDefault();

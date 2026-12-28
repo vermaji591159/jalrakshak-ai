@@ -42,6 +42,7 @@ export const MainDashboardView: React.FC = () => {
     setDataFreshnessMode,
     activeLocationData,
     isConfiguredPilot,
+    backendReconnectVersion,
   } = useApp();
 
   const [trendRange, setTrendRange] = useState<'7' | '30' | '90' | '365'>('30');
@@ -88,7 +89,7 @@ export const MainDashboardView: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [selectedLocation]);
+  }, [selectedLocation, backendReconnectVersion]);
 
   const handleRefreshLive = async () => {
     if (isRefreshingLive) return;

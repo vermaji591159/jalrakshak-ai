@@ -5,6 +5,8 @@ import {
   Bell,
   Menu,
   ChevronDown,
+  Power,
+  RefreshCw,
 } from 'lucide-react';
 import { useApp, PILOT_LOCATIONS, DataFreshnessMode } from '../../context/AppContext';
 import { PilotLocationId } from '../../types';
@@ -22,6 +24,9 @@ export const Header: React.FC = () => {
     dataMode,
     dataFreshnessMode,
     setDataFreshnessMode,
+    backendStatus,
+    backendLastChecked,
+    wakeBackend,
   } = useApp();
 
   const [showStatusMenu, setShowStatusMenu] = useState(false);
@@ -162,6 +167,56 @@ export const Header: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* One-Click Render Backend Wake / Reconnect Button */}
+        <button
+          type="button"
+          data-testid="backend-wake-button"
+          onClick={() => {
+            void wakeBackend();
+          }}
+          disabled={backendStatus === 'waking' || backendStatus === 'checking'}
+          title={
+            backendStatus === 'online'
+              ? `Backend connected${backendLastChecked ? ` (checked ${new Date(backendLastChecked).toLocaleTimeString()})` : ''}. Click to refresh live data.`
+              : backendStatus === 'waking'
+              ? 'Waking Render free-tier backend (~30–60s)…'
+              : 'Render free-tier backend may be asleep. Click to wake it and reload live data.'
+          }
+          className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition interactive-btn disabled:opacity-70 ${
+            backendStatus === 'online'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+              : backendStatus === 'waking'
+              ? 'bg-amber-50 border-amber-200 text-amber-800'
+              : backendStatus === 'checking'
+              ? 'bg-slate-50 border-slate-200 text-slate-600'
+              : 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100 animate-pulse'
+          }`}
+          aria-label={
+            backendStatus === 'online'
+              ? 'Backend Live — click to refresh'
+              : backendStatus === 'waking'
+              ? 'Waking backend'
+              : 'Wake Backend'
+          }
+        >
+          {backendStatus === 'waking' || backendStatus === 'checking' ? (
+            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+          ) : backendStatus === 'online' ? (
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+          ) : (
+            <Power className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span className="hidden sm:inline font-mono text-[11px] whitespace-nowrap">
+            {backendStatus === 'online'
+              ? 'Backend Live'
+              : backendStatus === 'waking'
+              ? 'Waking…'
+              : backendStatus === 'checking'
+              ? 'Checking…'
+              : 'Wake Backend'}
+          </span>
+        </button>
 
         {/* Live Date / Timestamp Badge (Asia/Kolkata) */}
         <div
