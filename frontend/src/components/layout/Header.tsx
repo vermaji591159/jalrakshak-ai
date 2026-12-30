@@ -7,6 +7,8 @@ import {
   ChevronDown,
   Power,
   RefreshCw,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useApp, PILOT_LOCATIONS, DataFreshnessMode } from '../../context/AppContext';
 import { PilotLocationId } from '../../types';
@@ -27,7 +29,14 @@ export const Header: React.FC = () => {
     backendStatus,
     backendLastChecked,
     wakeBackend,
+    colorTheme,
+    setColorTheme,
+    resolvedTheme,
   } = useApp();
+
+  const toggleTheme = () => {
+    setColorTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+  };
 
   const [showStatusMenu, setShowStatusMenu] = useState(false);
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
@@ -42,9 +51,15 @@ export const Header: React.FC = () => {
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 w-full px-3 sm:px-4 lg:px-6 py-2.5 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+    <header
+      className={`sticky top-0 z-30 w-full px-2.5 sm:px-4 lg:px-5 py-2.5 backdrop-blur-md border-b shadow-xs flex items-center justify-between gap-1.5 sm:gap-2 min-w-0 transition-colors ${
+        resolvedTheme === 'dark'
+          ? 'bg-[#091829]/90 border-[#94B8DA]/15'
+          : 'bg-white/95 border-slate-200'
+      }`}
+    >
       {/* Left Section: Mobile Menu + Search bar */}
-      <div className="flex items-center space-x-2 sm:space-x-3 flex-1 min-w-0 max-w-xs sm:max-w-sm md:max-w-md">
+      <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0 sm:shrink sm:flex-1 sm:min-w-0 sm:max-w-[230px] lg:max-w-[260px] 2xl:max-w-md">
         <button
           onClick={() => setIsSidebarOpen(true)}
           className="lg:hidden p-1.5 sm:p-2 rounded-lg text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 interactive-btn shrink-0"
@@ -56,11 +71,12 @@ export const Header: React.FC = () => {
         {/* Global Search Bar (opens search modal) */}
         <button
           onClick={() => setIsSearchOpen(true)}
-          className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-white text-slate-500 hover:text-slate-800 border border-slate-200 hover:border-slate-300 shadow-inner transition-all duration-150 group interactive-btn min-w-0"
+          aria-label="Search location"
+          className="sm:w-full flex items-center justify-between px-2 sm:px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-white text-slate-500 hover:text-slate-800 border border-slate-200 hover:border-slate-300 shadow-inner transition-all duration-150 group interactive-btn min-w-0"
         >
-          <div className="flex items-center space-x-2 text-xs sm:text-sm min-w-0">
+          <div className="flex items-center sm:space-x-2 text-xs sm:text-sm min-w-0">
             <Search className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition-colors shrink-0" />
-            <span className="truncate">Search location (e.g., Gorakhpur, Mahoba)...</span>
+            <span className="hidden sm:inline truncate">Search location...</span>
           </div>
           <kbd className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500 shadow-xs shrink-0">
             ⌘K
@@ -69,7 +85,7 @@ export const Header: React.FC = () => {
       </div>
 
       {/* Right Section: Multi-Region Selector, Pilot Switcher, Integrity Pill, Profile */}
-      <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+      <div className="flex items-center space-x-1 sm:space-x-2 shrink-0 min-w-0">
         {/* Dynamic Multi-Region District Selector */}
         <RegionSelector />
 
@@ -121,7 +137,7 @@ export const Header: React.FC = () => {
                   : 'bg-rose-500'
               }`}
             />
-            <span className="font-mono text-[11px] text-slate-700 capitalize hidden sm:inline">
+            <span className="font-mono text-[11px] text-slate-700 capitalize hidden 2xl:inline">
               {dataFreshnessMode === 'fresh'
                 ? 'Status simulation'
                 : dataFreshnessMode === 'stale'
@@ -230,6 +246,29 @@ export const Header: React.FC = () => {
           </span>
         </div>
 
+        {/* Dedicated Visible Light / Dark Mode Switch Button */}
+        <button
+          type="button"
+          data-testid="theme-toggle-button"
+          onClick={toggleTheme}
+          title={`Theme: ${colorTheme} (${resolvedTheme}). Click to switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} mode.`}
+          aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} mode`}
+          className={`flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold transition interactive-btn shrink-0 shadow-xs ${
+            resolvedTheme === 'dark'
+              ? 'bg-slate-800 hover:bg-slate-700 border-amber-400/40 text-amber-300'
+              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-white'
+          }`}
+        >
+          {resolvedTheme === 'dark' ? (
+            <Sun className="w-4 h-4 text-amber-300 shrink-0" />
+          ) : (
+            <Moon className="w-4 h-4 text-sky-300 shrink-0" />
+          )}
+          <span className="hidden sm:inline text-[11px] whitespace-nowrap">
+            {resolvedTheme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          </span>
+        </button>
+
         {/* Notifications Alert Bell */}
         <button
           onClick={() => setIsNotificationsOpen(true)}
@@ -237,11 +276,11 @@ export const Header: React.FC = () => {
           aria-label="Alerts & Updates"
         >
           <Bell className="w-4 h-4" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white animate-pulse" />
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#091829] animate-pulse" />
         </button>
 
         {/* Role Badge */}
-        <div className="flex items-center pl-1">
+        <div className="hidden sm:flex items-center pl-1">
           <div
             className="w-8 h-8 rounded-lg bg-blue-600 text-white font-bold text-xs flex items-center justify-center shadow-xs cursor-default"
             title="Role: Environmental Intelligence Officer"

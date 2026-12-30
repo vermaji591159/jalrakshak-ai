@@ -31,17 +31,17 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ ! -d "$BACKEND/.venv" ]; then
-  python3 -m venv "$BACKEND/.venv"
+BACKEND_VENV="$BACKEND/venv"
+BACKEND_PYTHON="$BACKEND_VENV/bin/python"
+
+if [ ! -x "$BACKEND_PYTHON" ]; then
+  echo "ERROR: Expected backend virtual environment Python at $BACKEND_PYTHON"
+  exit 1
 fi
 
-if [ -f "$BACKEND/requirements.txt" ]; then
-  "$BACKEND/.venv/bin/python" -m pip install \
-    -r "$BACKEND/requirements.txt"
-fi
-
-if [ ! -x "$BACKEND/.venv/bin/uvicorn" ]; then
-  "$BACKEND/.venv/bin/python" -m pip install uvicorn
+if [ ! -x "$BACKEND_VENV/bin/uvicorn" ]; then
+  echo "ERROR: uvicorn was not found in $BACKEND_VENV/bin"
+  exit 1
 fi
 
 if [ ! -d "$FRONTEND/node_modules" ]; then
@@ -50,7 +50,7 @@ if [ ! -d "$FRONTEND/node_modules" ]; then
 fi
 
 BACKEND_LOG="$PROJECT/backend-launch.log"
-"$BACKEND/.venv/bin/python" -m uvicorn app.main:app \
+LIVE_DATA_ENABLED=true "$BACKEND_PYTHON" -m uvicorn app.main:app \
   --host 127.0.0.1 --port 8000 > "$BACKEND_LOG" 2>&1 &
 BACKEND_PID=$!
 

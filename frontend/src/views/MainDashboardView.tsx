@@ -27,6 +27,7 @@ import { DistrictRiskMap } from '../components/map/DistrictRiskMap';
 import { RainfallChart, RainfallDataPoint } from '../components/charts/RainfallChart';
 import { apiService, DashboardOverviewResponse, RainfallTrendsResponse, EnvironmentalLiveResponse } from '../services/api';
 import { DataProvenanceBadge } from '../components/common/DataProvenanceBadge';
+import { formatPilotDateTime } from '../utils/clock';
 import {
   UP_DISTRICTS_DATA,
   getFilteredRainfallData,
@@ -50,15 +51,39 @@ export const MainDashboardView: React.FC = () => {
   const [backendDashboard, setBackendDashboard] = useState<DashboardOverviewResponse | null>(null);
   const [backendTrends, setBackendTrends] = useState<RainfallTrendsResponse | null>(null);
   const [liveEnvironmental, setLiveEnvironmental] = useState<EnvironmentalLiveResponse | null>(null);
+  const [liveEnvironmentalError, setLiveEnvironmentalError] = useState<string | null>(null);
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
   const [liveRefreshMsg, setLiveRefreshMsg] = useState<string | null>(null);
+  const [cooldownCountdown, setCooldownCountdown] = useState<number>(0);
   const [, setIsLoading] = useState(false);
+
+  // Local 1s countdown purely for UI retry display when backend reports an active cooldown (zero polling)
+  useEffect(() => {
+    const serverCooldown = Number(liveEnvironmental?.provider_status?.cooldown_remaining_seconds || 0);
+    const hasCooldown = Boolean(liveEnvironmental?.provider_status?.cooldown_active) && serverCooldown > 0;
+    if (!hasCooldown) {
+      setCooldownCountdown(0);
+      return;
+    }
+    setCooldownCountdown(Math.ceil(serverCooldown));
+    const timer = window.setInterval(() => {
+      setCooldownCountdown((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [liveEnvironmental?.district_id, liveEnvironmental?.provider_status?.cooldown_active, liveEnvironmental?.provider_status?.cooldown_remaining_seconds, liveEnvironmental?.freshness?.retrieval_timestamp]);
 
   useEffect(() => {
     let isMounted = true;
     setIsLoading(true);
     setBackendDashboard(null);
     setLiveEnvironmental(null);
+    setLiveEnvironmentalError(null);
     const loc = selectedLocation === 'all' ? 'gorakhpur' : selectedLocation;
 
     apiService
@@ -82,9 +107,14 @@ export const MainDashboardView: React.FC = () => {
       .then((data) => {
         if (isMounted) {
           setLiveEnvironmental(data);
+          setLiveEnvironmentalError(null);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (isMounted) {
+          setLiveEnvironmentalError(err?.message || 'Unable to reach environmental telemetry endpoint.');
+        }
+      });
 
     return () => {
       isMounted = false;
@@ -92,23 +122,26 @@ export const MainDashboardView: React.FC = () => {
   }, [selectedLocation, backendReconnectVersion]);
 
   const handleRefreshLive = async () => {
-    if (isRefreshingLive) return;
+    if (isRefreshingLive || cooldownCountdown > 0) return;
     setIsRefreshingLive(true);
     setLiveRefreshMsg(null);
     try {
       const loc = selectedLocation === 'all' ? 'gorakhpur' : selectedLocation;
       const res = await apiService.refreshEnvironmentalData(loc);
       setLiveRefreshMsg(res.message);
+      setLiveEnvironmentalError(null);
       if (res.data) {
         setLiveEnvironmental(res.data);
-      } else {
-        const updated = await apiService.fetchEnvironmentalLive(loc);
-        setLiveEnvironmental(updated);
       }
-      const updatedDash = await apiService.fetchDashboard(loc, 'verified');
-      setBackendDashboard(updatedDash);
+      // Only re-hydrate dashboard if a genuinely fresh provider response was fetched
+      if (res.data?.data_mode === 'LIVE_MODEL' && !res.data.freshness?.is_cached) {
+        const updatedDash = await apiService.fetchDashboard(loc, 'verified');
+        setBackendDashboard(updatedDash);
+      }
     } catch (err: any) {
-      setLiveRefreshMsg(err?.message || 'Refresh failed');
+      const msg = err?.message || 'Refresh failed';
+      setLiveRefreshMsg(msg);
+      setLiveEnvironmentalError(msg);
     } finally {
       setIsRefreshingLive(false);
     }
@@ -400,63 +433,173 @@ export const MainDashboardView: React.FC = () => {
       </div>
 
       {/* 1.5 Live Environmental Data Telemetry Bar */}
-      {liveEnvironmental && (
-        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start md:items-center space-x-3.5">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0 mt-0.5 md:mt-0">
-              <Activity className="w-5 h-5 animate-pulse" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-sm text-slate-900">
-                  Live Environmental NWP Telemetry: {liveEnvironmental.district_name}
-                </span>
-                <DataProvenanceBadge
-                  mode={liveEnvironmental.data_mode}
-                  source={liveEnvironmental.model_name}
-                  datasetVersion="Open-Meteo CC-BY 4.0"
-                  spatialResolution={liveEnvironmental.spatial_representation === 'representative_point_estimate' ? 'Representative Point at Centroid' : 'Gridded'}
-                  lastUpdated={liveEnvironmental.freshness.retrieval_timestamp.split('T')[0]}
-                  compact={true}
-                />
-              </div>
-              <p className="text-xs text-slate-600 mt-0.5">
-                {liveEnvironmental.current_conditions ? (
-                  <span>
-                    <strong>Current Conditions:</strong> {liveEnvironmental.current_conditions.condition_summary} •{' '}
-                    <span>{liveEnvironmental.attribution}</span>
-                  </span>
-                ) : (
-                  <span>
-                    Centroid coordinates ({liveEnvironmental.coordinates.lat.toFixed(4)}°N, {liveEnvironmental.coordinates.lng.toFixed(4)}°E) •{' '}
-                    <span className="text-slate-500">{liveEnvironmental.provider_status?.message || 'Awaiting live telemetry activation'}</span>
-                  </span>
-                )}
-              </p>
-              <p className="text-[11px] text-slate-500 italic mt-0.5">
-                {liveEnvironmental.spatial_disclaimer}
-              </p>
-            </div>
-          </div>
+      {(liveEnvironmental || liveEnvironmentalError) && (() => {
+        const envMode = (liveEnvironmental?.data_mode || '').toUpperCase();
+        const isFetchError = Boolean(liveEnvironmentalError) && !liveEnvironmental;
+        const isCooldownActive = Boolean(liveEnvironmental?.provider_status?.cooldown_active) && cooldownCountdown > 0;
+        const isProviderDisabled = Boolean(liveEnvironmental?.provider_status?.error?.toLowerCase().includes('disabled'));
+        const isProviderRestricted = isFetchError || envMode.includes('PROVIDER_ERROR') || envMode.includes('ERROR') || Boolean(liveEnvironmental?.provider_status?.cooldown_active) || isProviderDisabled;
+        const hasUsableData = Boolean(liveEnvironmental?.current_conditions);
+        const isFreshLive = !isFetchError && envMode === 'LIVE_MODEL' && !liveEnvironmental?.freshness.is_cached && hasUsableData;
+        const isCachedOrStale = !isFetchError && !isFreshLive && (envMode === 'CACHED' || envMode === 'CACHED_VERIFIED' || envMode === 'DATA_STALE' || Boolean(liveEnvironmental?.freshness.is_cached)) && hasUsableData;
+        const isUnavailableNoCache = !hasUsableData && isProviderRestricted;
+        const badgeMode = isFetchError || isUnavailableNoCache
+          ? 'PROVIDER_ERROR'
+          : (liveEnvironmental?.data_mode || 'DATA_PENDING');
+        const statusSummaryLabel = isFreshLive
+          ? 'LIVE MODEL'
+          : isCachedOrStale
+          ? (envMode === 'DATA_STALE' || liveEnvironmental?.freshness.is_stale ? 'CACHED (STALE)' : 'CACHED')
+          : isUnavailableNoCache
+          ? 'PROVIDER UNAVAILABLE'
+          : 'DATA PENDING';
+        const iconWrapperClass = isUnavailableNoCache || isFetchError
+          ? 'bg-rose-50 border-rose-200 text-rose-600'
+          : isFreshLive
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+          : isCachedOrStale
+          ? 'bg-amber-50 border-amber-200 text-amber-600'
+          : 'bg-slate-100 border-slate-200 text-slate-500';
+        const statusDetail =
+          liveEnvironmentalError ||
+          liveEnvironmental?.provider_status?.error ||
+          liveEnvironmental?.provider_status?.message ||
+          'Awaiting live telemetry activation';
+        const retrievalTimestampLabel =
+          hasUsableData && liveEnvironmental?.freshness.retrieval_timestamp
+            ? (() => {
+                const parsed = new Date(liveEnvironmental.freshness.retrieval_timestamp);
+                return Number.isNaN(parsed.getTime())
+                  ? liveEnvironmental.freshness.retrieval_timestamp
+                  : formatPilotDateTime(parsed);
+              })()
+            : null;
+        const nextRetryRaw = liveEnvironmental?.provider_status?.next_retry_at as string | undefined;
+        const nextRetryLabel = nextRetryRaw
+          ? (() => {
+              const parsed = new Date(nextRetryRaw);
+              return Number.isNaN(parsed.getTime()) ? nextRetryRaw : formatPilotDateTime(parsed);
+            })()
+          : null;
+        const displayDistrictName =
+          liveEnvironmental?.district_name || activeLocationData.name;
+        const cachedWarningMsg =
+          isCachedOrStale && (liveEnvironmental?.provider_status?.notice || liveEnvironmental?.provider_status?.error);
 
-          <div className="flex items-center gap-2 self-end md:self-center shrink-0">
-            {liveRefreshMsg && (
-              <span className="text-[11px] text-blue-700 font-mono hidden lg:inline">
-                {liveRefreshMsg}
-              </span>
-            )}
-            <button
-              onClick={handleRefreshLive}
-              disabled={isRefreshingLive}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
-              title="Trigger on-demand fetch from Open-Meteo"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLive ? 'animate-spin text-blue-600' : ''}`} />
-              <span>{isRefreshingLive ? 'Refreshing...' : 'Refresh Live'}</span>
-            </button>
+        return (
+          <div className="w-full p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3.5 overflow-hidden">
+            <div className="flex items-start gap-3.5 min-w-0 flex-1">
+              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${iconWrapperClass}`}>
+                <Activity className={`w-5 h-5 ${isFreshLive ? 'animate-pulse' : ''}`} />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-sm text-slate-900 break-words">
+                    Live Environmental NWP Telemetry: {displayDistrictName}
+                  </span>
+                  <DataProvenanceBadge
+                    mode={badgeMode}
+                    source={liveEnvironmental?.model_name || 'Open-Meteo NWP'}
+                    datasetVersion="Open-Meteo CC-BY 4.0"
+                    spatialResolution={liveEnvironmental?.spatial_representation === 'representative_point_estimate' ? 'Representative Point at Centroid' : 'Gridded'}
+                    lastUpdated={retrievalTimestampLabel || undefined}
+                    compact={true}
+                  />
+                  <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                    {statusSummaryLabel}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-600 leading-relaxed break-words">
+                  {hasUsableData && liveEnvironmental?.current_conditions ? (
+                    <>
+                      <strong>{isCachedOrStale ? 'Last Cached Model Conditions:' : 'Current Model Conditions:'}</strong>{' '}
+                      {liveEnvironmental.current_conditions.condition_summary} •{' '}
+                      <span>{liveEnvironmental.attribution}</span>
+                      {retrievalTimestampLabel && (
+                        <>
+                          {' '}•{' '}
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {isCachedOrStale ? 'Cached at' : 'Last updated'}: {retrievalTimestampLabel}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {liveEnvironmental && (
+                        <>
+                          <span className="font-mono text-[11px]">
+                            Centroid ({liveEnvironmental.coordinates.lat.toFixed(4)}°N, {liveEnvironmental.coordinates.lng.toFixed(4)}°E)
+                          </span>
+                          {' '}•{' '}
+                        </>
+                      )}
+                      <span className={isUnavailableNoCache || isFetchError ? 'text-rose-600 font-medium' : 'text-slate-500'}>
+                        {statusDetail}
+                      </span>
+                    </>
+                  )}
+                </p>
+
+                {cachedWarningMsg && (
+                  <p className="text-[11px] text-amber-700 leading-relaxed break-words">
+                    {cachedWarningMsg}
+                  </p>
+                )}
+
+                {(nextRetryLabel || isCooldownActive) && (
+                  <p className="text-[11px] font-mono text-amber-700 leading-relaxed break-words">
+                    Next retry allowed:{' '}
+                    {nextRetryLabel || 'shortly'}
+                    {isCooldownActive ? ` (${cooldownCountdown}s remaining)` : ''}
+                  </p>
+                )}
+
+                {hasUsableData && liveEnvironmentalError && (
+                  <p className="text-[11px] text-rose-600 leading-relaxed break-words">
+                    Refresh error: {liveEnvironmentalError}
+                  </p>
+                )}
+
+                {liveRefreshMsg && (
+                  <p className="text-[11px] text-blue-700 font-mono leading-relaxed break-words">
+                    {liveRefreshMsg}
+                  </p>
+                )}
+
+                {liveEnvironmental?.spatial_disclaimer && (
+                  <p className="text-[11px] text-slate-500 italic leading-relaxed break-words">
+                    {liveEnvironmental.spatial_disclaimer}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-start lg:self-center shrink-0">
+              <button
+                onClick={handleRefreshLive}
+                disabled={isRefreshingLive || isCooldownActive}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold transition disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                title={
+                  isCooldownActive
+                    ? `Rate limit cooldown active. Retry available in ${cooldownCountdown}s.`
+                    : 'Trigger on-demand fetch from Open-Meteo'
+                }
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isRefreshingLive ? 'animate-spin text-blue-600' : ''}`} />
+                <span>
+                  {isRefreshingLive
+                    ? 'Refreshing...'
+                    : isCooldownActive
+                    ? `Retry in ${cooldownCountdown}s`
+                    : 'Refresh Live'}
+                </span>
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 2. Top Metric Cards Row (4 cards matching the approved mockup or candidate pending states) */}
       {!isConfiguredPilot ? (

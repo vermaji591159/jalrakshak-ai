@@ -26,6 +26,7 @@ DataQualityStatus = Literal[
     "historical_model_estimate",
     "live_model_estimate",
     "mixed_model_estimate",
+    "provisional_extreme",
 ]
 DataMode = Literal[
     "LIVE_VERIFIED",

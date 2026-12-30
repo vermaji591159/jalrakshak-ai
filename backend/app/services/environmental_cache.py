@@ -170,6 +170,13 @@ class EnvironmentalCacheService:
         return None
 
     @classmethod
+    def get_cooldown_until_iso(cls) -> Optional[str]:
+        """Returns ISO 8601 UTC timestamp when active cooldown ends, or None."""
+        if cls.is_provider_in_cooldown() and _provider_cooldown_until is not None:
+            return _provider_cooldown_until.isoformat()
+        return None
+
+    @classmethod
     def set_provider_cooldown(cls, seconds: Optional[int] = None, reason: Optional[str] = None) -> float:
         """
         Activates global provider cooldown.
@@ -243,7 +250,7 @@ class EnvironmentalCacheService:
                         district_name=district_name,
                         coords=coords,
                         now_utc=now_utc,
-                        data_mode="LIVE_MODEL",
+                        data_mode="CACHED",
                         is_cached=True,
                         is_stale=False,
                     )
@@ -275,7 +282,9 @@ class EnvironmentalCacheService:
                             is_stale=age_delta > ttl_delta,
                             provider_status={
                                 "status": "provider_cooldown_active",
+                                "cooldown_active": True,
                                 "cooldown_remaining_seconds": rem_sec,
+                                "next_retry_at": cls.get_cooldown_until_iso(),
                                 "error": f"Upstream provider rate limited: {reason}",
                                 "notice": f"Provider cooldown active ({round(rem_sec)}s remaining). Displaying cached telemetry.",
                             },
@@ -296,6 +305,7 @@ class EnvironmentalCacheService:
                 provider_status_extra={
                     "cooldown_active": True,
                     "cooldown_remaining_seconds": rem_sec,
+                    "next_retry_at": cls.get_cooldown_until_iso(),
                     "reason": reason,
                 },
             )
@@ -308,20 +318,23 @@ class EnvironmentalCacheService:
             if cached_entry:
                 try:
                     retrieved_at = datetime.fromisoformat(cached_entry["retrieval_timestamp"])
-                    if (now_utc - retrieved_at) <= stale_delta:
+                    age_delta = now_utc - retrieved_at
+                    if age_delta <= stale_delta:
+                        data_mode = "CACHED" if age_delta <= ttl_delta else "DATA_STALE"
                         return cls._build_response_from_cache(
                             cached_entry=cached_entry,
                             district_id=clean_id,
                             district_name=district_name,
                             coords=coords,
                             now_utc=now_utc,
-                            data_mode="DATA_STALE",
+                            data_mode=data_mode,
                             is_cached=True,
-                            is_stale=True,
+                            is_stale=age_delta > ttl_delta,
                             provider_status={
                                 "status": "negative_cached",
                                 "error": "Recent provider error. Retries suppressed.",
                                 "negative_cache_remaining_seconds": rem_neg,
+                                "next_retry_at": neg_until.isoformat(),
                             },
                         )
                 except Exception:
@@ -332,6 +345,10 @@ class EnvironmentalCacheService:
                 coords=coords,
                 now_utc=now_utc,
                 error_message=f"Recent provider failure for {district_name}. Negative cache active for {round(rem_neg)}s.",
+                provider_status_extra={
+                    "negative_cache_remaining_seconds": rem_neg,
+                    "next_retry_at": neg_until.isoformat(),
+                },
             )
 
         # 4. Acquire per-district lock to deduplicate concurrent requests
@@ -350,7 +367,7 @@ class EnvironmentalCacheService:
                                 district_name=district_name,
                                 coords=coords,
                                 now_utc=now_utc,
-                                data_mode="LIVE_MODEL",
+                                data_mode="CACHED",
                                 is_cached=True,
                                 is_stale=False,
                             )
@@ -380,19 +397,23 @@ class EnvironmentalCacheService:
                 if cached_entry:
                     try:
                         retrieved_at = datetime.fromisoformat(cached_entry["retrieval_timestamp"])
-                        if (now_utc - retrieved_at) <= stale_delta:
+                        age_delta = now_utc - retrieved_at
+                        if age_delta <= stale_delta:
+                            data_mode = "CACHED" if age_delta <= ttl_delta else "DATA_STALE"
                             return cls._build_response_from_cache(
                                 cached_entry=cached_entry,
                                 district_id=clean_id,
                                 district_name=district_name,
                                 coords=coords,
                                 now_utc=now_utc,
-                                data_mode="DATA_STALE",
+                                data_mode=data_mode,
                                 is_cached=True,
-                                is_stale=True,
+                                is_stale=age_delta > ttl_delta,
                                 provider_status={
                                     "status": "provider_cooldown_active",
+                                    "cooldown_active": True,
                                     "cooldown_remaining_seconds": rem_sec,
+                                    "next_retry_at": cls.get_cooldown_until_iso(),
                                     "error": f"Upstream provider rate limited: {reason}",
                                 },
                             )
@@ -407,6 +428,7 @@ class EnvironmentalCacheService:
                     provider_status_extra={
                         "cooldown_active": True,
                         "cooldown_remaining_seconds": rem_sec,
+                        "next_retry_at": cls.get_cooldown_until_iso(),
                         "reason": reason,
                     },
                 )
@@ -433,19 +455,23 @@ class EnvironmentalCacheService:
                         if cached_entry:
                             try:
                                 retrieved_at = datetime.fromisoformat(cached_entry["retrieval_timestamp"])
-                                if (now_utc - retrieved_at) <= stale_delta:
+                                age_delta = now_utc - retrieved_at
+                                if age_delta <= stale_delta:
+                                    data_mode = "CACHED" if age_delta <= ttl_delta else "DATA_STALE"
                                     return cls._build_response_from_cache(
                                         cached_entry=cached_entry,
                                         district_id=clean_id,
                                         district_name=district_name,
                                         coords=coords,
                                         now_utc=now_utc,
-                                        data_mode="DATA_STALE",
+                                        data_mode=data_mode,
                                         is_cached=True,
-                                        is_stale=True,
+                                        is_stale=age_delta > ttl_delta,
                                         provider_status={
                                             "status": "provider_cooldown_active",
+                                            "cooldown_active": True,
                                             "cooldown_remaining_seconds": rem_sec,
+                                            "next_retry_at": cls.get_cooldown_until_iso(),
                                             "error": f"Upstream provider rate limited: {reason}",
                                             "notice": f"Provider cooldown active ({round(rem_sec)}s remaining). Displaying cached telemetry.",
                                         },
@@ -465,6 +491,7 @@ class EnvironmentalCacheService:
                             provider_status_extra={
                                 "cooldown_active": True,
                                 "cooldown_remaining_seconds": rem_sec,
+                                "next_retry_at": cls.get_cooldown_until_iso(),
                                 "reason": reason,
                             },
                         )
@@ -476,20 +503,23 @@ class EnvironmentalCacheService:
                         if cached_entry:
                             try:
                                 retrieved_at = datetime.fromisoformat(cached_entry["retrieval_timestamp"])
-                                if (now_utc - retrieved_at) <= stale_delta:
+                                age_delta = now_utc - retrieved_at
+                                if age_delta <= stale_delta:
+                                    data_mode = "CACHED" if age_delta <= ttl_delta else "DATA_STALE"
                                     return cls._build_response_from_cache(
                                         cached_entry=cached_entry,
                                         district_id=clean_id,
                                         district_name=district_name,
                                         coords=coords,
                                         now_utc=now_utc,
-                                        data_mode="DATA_STALE",
+                                        data_mode=data_mode,
                                         is_cached=True,
-                                        is_stale=True,
+                                        is_stale=age_delta > ttl_delta,
                                         provider_status={
                                             "status": "negative_cached",
                                             "error": "Recent provider error. Retries suppressed.",
                                             "negative_cache_remaining_seconds": rem_neg,
+                                            "next_retry_at": neg_until.isoformat(),
                                         },
                                     )
                             except Exception:
@@ -500,6 +530,10 @@ class EnvironmentalCacheService:
                             coords=coords,
                             now_utc=now_utc,
                             error_message=f"Recent provider failure for {district_name}. Negative cache active for {round(rem_neg)}s.",
+                            provider_status_extra={
+                                "negative_cache_remaining_seconds": rem_neg,
+                                "next_retry_at": neg_until.isoformat(),
+                            },
                         )
 
                     raw_payload = await OpenMeteoForecastAdapter.fetch_forecast_raw(
@@ -606,6 +640,7 @@ class EnvironmentalCacheService:
                                 "notice": notice,
                                 "cooldown_active": rate_limit_hit,
                                 "cooldown_remaining_seconds": cls.get_cooldown_remaining_seconds() if rate_limit_hit else 0.0,
+                                "next_retry_at": cls.get_cooldown_until_iso() if rate_limit_hit else _negative_cache.get(clean_id, now_utc).isoformat() if clean_id in _negative_cache else None,
                             },
                         )
                 except Exception as parse_err:
@@ -617,6 +652,11 @@ class EnvironmentalCacheService:
                 extra_status = {
                     "cooldown_active": True,
                     "cooldown_remaining_seconds": cls.get_cooldown_remaining_seconds(),
+                    "next_retry_at": cls.get_cooldown_until_iso(),
+                }
+            elif clean_id in _negative_cache:
+                extra_status = {
+                    "next_retry_at": _negative_cache[clean_id].isoformat(),
                 }
             return cls._build_empty_pending_response(
                 district_id=clean_id,

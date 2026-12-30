@@ -40,6 +40,8 @@ export const PILOT_LOCATIONS: Record<string, PilotLocation> = {
 export type DataFreshnessMode = 'fresh' | 'stale' | 'loading' | 'error';
 export type BackendConnectionStatus = 'checking' | 'online' | 'waking' | 'offline';
 
+export type ColorThemePreference = 'dark' | 'light' | 'system';
+
 interface AppContextType {
   currentRoute: NavigationRoute;
   setCurrentRoute: (route: NavigationRoute) => void;
@@ -59,6 +61,9 @@ interface AppContextType {
   isSidebarOpen: boolean;
   setIsSidebarOpen: (open: boolean) => void;
   themeMode: 'overview' | 'flood' | 'drought';
+  colorTheme: ColorThemePreference;
+  resolvedTheme: 'dark' | 'light';
+  setColorTheme: (theme: ColorThemePreference) => void;
   dataMode: DataMode;
   dataFreshnessMode: DataFreshnessMode;
   setDataFreshnessMode: (mode: DataFreshnessMode) => void;
@@ -94,6 +99,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [dataFreshnessMode, setDataFreshnessMode] = useState<DataFreshnessMode>('fresh');
   const [activeMapLayer, setActiveMapLayer] = useState<'flood' | 'drought' | 'rainfall' | 'elevation'>('flood');
+  const [colorTheme, setColorThemeState] = useState<ColorThemePreference>(() => {
+    try {
+      const saved = localStorage.getItem('jalrakshak_theme');
+      if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
+    } catch {}
+    return 'system';
+  });
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return false;
+  });
+
+  const resolvedTheme: 'dark' | 'light' =
+    colorTheme === 'system' ? (systemPrefersDark ? 'dark' : 'light') : colorTheme;
+
+  const setColorTheme = useCallback((next: ColorThemePreference) => {
+    setColorThemeState(next);
+    try {
+      localStorage.setItem('jalrakshak_theme', next);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    setSystemPrefersDark(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleChange);
+      return () => mq.removeEventListener('change', handleChange);
+    }
+    return undefined;
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
+    }
+  }, [resolvedTheme]);
   const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>('checking');
   const [backendLastChecked, setBackendLastChecked] = useState<string | null>(null);
   const [backendReconnectVersion, setBackendReconnectVersion] = useState<number>(0);
@@ -279,6 +325,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isSidebarOpen,
         setIsSidebarOpen,
         themeMode,
+        colorTheme,
+        resolvedTheme,
+        setColorTheme,
         dataMode,
         dataFreshnessMode,
         setDataFreshnessMode,

@@ -134,10 +134,24 @@ async def refresh_environmental_data(
         )
 
     res = await EnvironmentalCacheService.get_district_environmental_data(clean_id, force_refresh=True)
-    is_success = res.data_mode in ["LIVE_MODEL", "CACHED"]
+    is_fresh_live = res.data_mode == "LIVE_MODEL" and not res.freshness.is_cached
 
-    msg = "Live telemetry refreshed from Open-Meteo."
-    if not is_success:
+    if is_fresh_live:
+        status = "refreshed"
+        msg = "Live model telemetry refreshed from Open-Meteo."
+        is_success = True
+    elif res.data_mode == "CACHED":
+        if res.provider_status and res.provider_status.get("error"):
+            status = "provider_cooldown" if res.provider_status.get("cooldown_active") else "provider_error"
+            msg = f"Serving cached telemetry; provider refresh unavailable: {res.provider_status['error']}"
+            is_success = False
+        else:
+            status = "cached"
+            msg = "Serving valid cached telemetry (refresh throttled)."
+            is_success = True
+    else:
+        status = "provider_cooldown" if (res.provider_status and res.provider_status.get("cooldown_active")) else "provider_error"
+        is_success = False
         if res.provider_status and "error" in res.provider_status:
             msg = f"Provider unavailable: {res.provider_status['error']}"
         else:
@@ -146,7 +160,7 @@ async def refresh_environmental_data(
     return EnvironmentalRefreshResponse(
         success=is_success,
         district_id=clean_id,
-        status="refreshed" if is_success else "provider_error",
+        status=status,
         message=msg,
         refreshed_at=res.freshness.retrieval_timestamp,
         cache_expires_at=res.freshness.cache_expires_at or now_iso,

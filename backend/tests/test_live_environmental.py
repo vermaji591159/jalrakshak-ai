@@ -301,7 +301,7 @@ async def test_cache_hit_and_freshness():
 
         # Second retrieval: Hit, does not call provider
         res2 = await EnvironmentalCacheService.get_district_environmental_data("gorakhpur")
-        assert res2.data_mode == "LIVE_MODEL"
+        assert res2.data_mode == "CACHED"
         assert res2.freshness.is_cached is True
         assert mock_fetch.call_count == 1
 
@@ -382,8 +382,11 @@ async def test_concurrency_deduplication():
             for _ in range(5)
         ])
         assert call_count == 1
-        for r in results:
-            assert r.data_mode == "LIVE_MODEL"
+        modes = [r.data_mode for r in results]
+        assert modes.count("LIVE_MODEL") == 1
+        assert modes.count("CACHED") == 4
+        assert sum(1 for r in results if not r.freshness.is_cached) == 1
+        assert sum(1 for r in results if r.freshness.is_cached) == 4
 
 
 # =============================================================================

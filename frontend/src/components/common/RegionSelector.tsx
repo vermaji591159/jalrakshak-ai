@@ -52,15 +52,15 @@ export const RegionSelector: React.FC = () => {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium shadow-xs transition-all duration-150 interactive-btn"
+        className="flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium shadow-xs transition-all duration-150 interactive-btn max-w-[130px] sm:max-w-none"
         aria-haspopup="true"
         aria-expanded={isOpen}
       >
         <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-        <span className="font-semibold text-slate-900">
+        <span className="hidden sm:inline font-semibold text-slate-900">
           {(isConfiguredPilot ? 'UP' : selectedState === 'state-uttar-pradesh' ? 'UP' : 'BR')} :
         </span>
-        <span className="truncate max-w-[120px] sm:max-w-[160px] text-slate-800">
+        <span className="truncate max-w-[78px] sm:max-w-[120px] md:max-w-[150px] text-slate-800">
           {activeLocationData.name}
         </span>
         {isConfiguredPilot ? (

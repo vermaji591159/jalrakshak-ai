@@ -71,3 +71,206 @@
 .leaflet-popup-tip {
   background: #ffffff !important;
 }
+
+/* ============================================================
+ * Stage B/C Minimal Adaptive Dark Mode Overrides
+ * Preserves existing Light Mode layout & spacing unchanged.
+ * ============================================================ */
+.dark {
+  color-scheme: dark;
+}
+
+.dark body {
+  background-color: #071321;
+  color: #F4F7FB;
+}
+
+.dark .glass-panel {
+  background: rgba(16, 36, 58, 0.88);
+  border-color: rgba(148, 184, 218, 0.16);
+}
+
+.dark .glass-panel-flood {
+  background: rgba(16, 38, 64, 0.90);
+  border-color: rgba(56, 189, 248, 0.22);
+  border-left: 3.5px solid #38bdf8;
+}
+
+.dark .glass-panel-drought {
+  background: rgba(24, 35, 52, 0.90);
+  border-color: rgba(245, 158, 11, 0.24);
+  border-left: 3.5px solid #f59e0b;
+}
+
+.dark .bg-white,
+.dark .bg-white\/95,
+.dark .bg-white\/90 {
+  background-color: rgba(16, 36, 58, 0.92) !important;
+}
+
+.dark .bg-white.shadow-xl,
+.dark .bg-white.shadow-2xl {
+  background-color: rgba(11, 27, 45, 0.97) !important;
+}
+
+.dark .bg-slate-50,
+.dark .bg-slate-50\/70,
+.dark .bg-slate-50\/80,
+.dark .bg-slate-50\/90 {
+  background-color: rgba(11, 27, 45, 0.84) !important;
+}
+
+.dark .bg-slate-100,
+.dark .bg-slate-100\/90 {
+  background-color: rgba(20, 43, 67, 0.92) !important;
+}
+
+.dark .bg-slate-200,
+.dark .bg-slate-200\/60 {
+  background-color: rgba(30, 58, 88, 0.88) !important;
+}
+
+.dark .hover\:bg-slate-50:hover,
+.dark .hover\:bg-slate-100:hover,
+.dark .hover\:bg-slate-100\/90:hover,
+.dark .hover\:bg-white:hover {
+  background-color: rgba(24, 52, 82, 0.94) !important;
+}
+
+.dark .border-slate-100,
+.dark .border-slate-200,
+.dark .border-slate-200\/80,
+.dark .border-slate-200\/90,
+.dark .border-slate-300 {
+  border-color: rgba(148, 184, 218, 0.16) !important;
+}
+
+.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(148, 184, 218, 0.12) !important;
+}
+
+.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(148, 184, 218, 0.16) !important;
+}
+
+.dark .ring-white {
+  --tw-ring-color: #091829 !important;
+}
+
+.dark .text-slate-900,
+.dark .text-slate-800 {
+  color: #F4F7FB !important;
+}
+
+.dark .text-slate-700 {
+  color: #D5E1EE !important;
+}
+
+.dark .text-slate-600 {
+  color: #A9B9CB !important;
+}
+
+.dark .text-slate-500 {
+  color: #8CA2B9 !important;
+}
+
+.dark .text-slate-400 {
+  color: #6E87A1 !important;
+}
+
+.dark .hover\:text-slate-900:hover,
+.dark .hover\:text-slate-800:hover,
+.dark .hover\:text-slate-700:hover {
+  color: #FFFFFF !important;
+}
+
+.dark .bg-blue-50,
+.dark .bg-blue-50\/60,
+.dark .bg-blue-50\/70,
+.dark .bg-blue-100 {
+  background-color: rgba(37, 137, 244, 0.16) !important;
+}
+.dark .bg-sky-50,
+.dark .bg-sky-50\/60,
+.dark .bg-sky-100 {
+  background-color: rgba(38, 198, 218, 0.14) !important;
+}
+.dark .bg-amber-50,
+.dark .bg-amber-50\/60,
+.dark .bg-amber-50\/70,
+.dark .bg-amber-100 {
+  background-color: rgba(243, 189, 56, 0.14) !important;
+}
+.dark .bg-orange-50,
+.dark .bg-orange-100 {
+  background-color: rgba(245, 139, 50, 0.15) !important;
+}
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/30,
+.dark .bg-emerald-50\/70,
+.dark .bg-emerald-100 {
+  background-color: rgba(32, 184, 121, 0.15) !important;
+}
+.dark .bg-rose-50,
+.dark .bg-rose-50\/30,
+.dark .bg-rose-50\/70,
+.dark .bg-rose-100 {
+  background-color: rgba(239, 68, 68, 0.16) !important;
+}
+.dark .bg-purple-50,
+.dark .bg-purple-100 {
+  background-color: rgba(168, 85, 247, 0.16) !important;
+}
+
+.dark .hover\:bg-blue-50:hover,
+.dark .hover\:bg-blue-100:hover { background-color: rgba(37, 137, 244, 0.26) !important; }
+.dark .hover\:bg-sky-100:hover { background-color: rgba(38, 198, 218, 0.24) !important; }
+.dark .hover\:bg-amber-100:hover { background-color: rgba(243, 189, 56, 0.24) !important; }
+.dark .hover\:bg-emerald-100:hover { background-color: rgba(32, 184, 121, 0.25) !important; }
+.dark .hover\:bg-rose-100:hover { background-color: rgba(239, 68, 68, 0.26) !important; }
+
+.dark .border-blue-100 { border-color: rgba(37, 137, 244, 0.24) !important; }
+.dark .border-blue-200 { border-color: rgba(37, 137, 244, 0.34) !important; }
+.dark .border-sky-100 { border-color: rgba(38, 198, 218, 0.24) !important; }
+.dark .border-sky-200 { border-color: rgba(38, 198, 218, 0.34) !important; }
+.dark .border-amber-100 { border-color: rgba(243, 189, 56, 0.24) !important; }
+.dark .border-amber-200, .dark .border-amber-200\/90 { border-color: rgba(243, 189, 56, 0.32) !important; }
+.dark .border-orange-200 { border-color: rgba(245, 139, 50, 0.34) !important; }
+.dark .border-emerald-200, .dark .border-emerald-200\/90, .dark .border-emerald-300 { border-color: rgba(32, 184, 121, 0.32) !important; }
+.dark .border-rose-200, .dark .border-rose-200\/90, .dark .border-rose-300 { border-color: rgba(239, 68, 68, 0.36) !important; }
+.dark .border-purple-200, .dark .border-purple-300 { border-color: rgba(168, 85, 247, 0.36) !important; }
+
+.dark .text-blue-700, .dark .text-blue-800, .dark .text-blue-900 { color: #7CC2FF !important; }
+.dark .text-sky-700, .dark .text-sky-800 { color: #67E8F9 !important; }
+.dark .text-amber-700, .dark .text-amber-800, .dark .text-amber-900, .dark .text-amber-950 { color: #FCD34D !important; }
+.dark .text-orange-700, .dark .text-orange-800 { color: #FDBA74 !important; }
+.dark .text-emerald-700, .dark .text-emerald-800, .dark .text-emerald-950 { color: #6EE7B7 !important; }
+.dark .text-rose-600, .dark .text-rose-700, .dark .text-rose-800, .dark .text-rose-900, .dark .text-rose-950 { color: #FCA5A5 !important; }
+.dark .text-purple-700, .dark .text-purple-900 { color: #D8B4FE !important; }
+
+.dark input,
+.dark select,
+.dark textarea {
+  background-color: rgba(7, 19, 33, 0.78);
+  color: #F4F7FB;
+  border-color: rgba(148, 184, 218, 0.24);
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #0B1B2D;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #26486B;
+}
+
+.dark .leaflet-container {
+  background-color: #0B1B2D !important;
+}
+.dark .leaflet-popup-content-wrapper {
+  background: #10243A !important;
+  color: #F4F7FB !important;
+  border-color: rgba(38, 198, 218, 0.30) !important;
+}
+.dark .leaflet-popup-tip {
+  background: #10243A !important;
+}

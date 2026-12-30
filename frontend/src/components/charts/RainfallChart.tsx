@@ -10,6 +10,7 @@ import {
   Bar,
   Line,
 } from 'recharts';
+import { useApp } from '../../context/AppContext';
 
 export interface RainfallDataPoint {
   date: string;
@@ -32,6 +33,15 @@ export const RainfallChart: React.FC<RainfallChartProps> = ({
   height = 220,
   yAxisLabel = 'Rainfall (mm)',
 }) => {
+  const { resolvedTheme } = useApp();
+  const isDark = resolvedTheme === 'dark';
+  const gridStroke = isDark ? 'rgba(148, 184, 218, 0.14)' : 'rgba(0, 0, 0, 0.06)';
+  const axisStroke = isDark ? 'rgba(148, 184, 218, 0.25)' : '#94a3b8';
+  const tickColor = isDark ? '#A9B9CB' : '#64748b';
+  const tooltipBg = isDark ? '#0B1B2D' : '#ffffff';
+  const tooltipBorder = isDark ? 'rgba(38, 198, 218, 0.35)' : '#e2e8f0';
+  const tooltipText = isDark ? '#F4F7FB' : '#0f172a';
+
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
@@ -42,29 +52,30 @@ export const RainfallChart: React.FC<RainfallChartProps> = ({
               <stop offset="100%" stopColor={barColor} stopOpacity={0.4} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(0, 0, 0, 0.06)" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
           <XAxis
             dataKey="date"
-            stroke="#94a3b8"
-            tick={{ fill: '#64748b', fontSize: 11 }}
+            stroke={axisStroke}
+            tick={{ fill: tickColor, fontSize: 11 }}
             tickLine={false}
           />
           <YAxis
-            stroke="#94a3b8"
-            tick={{ fill: '#64748b', fontSize: 11 }}
+            stroke={axisStroke}
+            tick={{ fill: tickColor, fontSize: 11 }}
             tickLine={false}
-            label={{ value: yAxisLabel, angle: -90, position: 'insideLeft', fill: '#64748b', fontSize: 10, offset: 10 }}
+            label={{ value: yAxisLabel, angle: -90, position: 'insideLeft', fill: tickColor, fontSize: 10, offset: 10 }}
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: '#ffffff',
-              borderColor: '#e2e8f0',
+              backgroundColor: tooltipBg,
+              borderColor: tooltipBorder,
               borderRadius: '12px',
-              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.1)',
-              color: '#0f172a',
+              boxShadow: isDark ? '0 14px 32px -8px rgba(2, 8, 18, 0.75)' : '0 10px 25px -5px rgba(0, 0, 0, 0.1)',
+              color: tooltipText,
               fontSize: '12px',
               fontWeight: 500,
             }}
+            labelStyle={{ color: tooltipText, fontWeight: 700, marginBottom: '4px' }}
             formatter={(value: any, name: any) => {
               if (name === 'rainfall' || name === 'Daily Rainfall') {
                 if (value === null || value === undefined) return ['No Data (Missing)', 'Observed Rainfall'];
@@ -77,7 +88,7 @@ export const RainfallChart: React.FC<RainfallChartProps> = ({
           <Legend
             verticalAlign="top"
             align="right"
-            wrapperStyle={{ paddingBottom: '10px', fontSize: '11px', color: '#475569', fontWeight: 500 }}
+            wrapperStyle={{ paddingBottom: '10px', fontSize: '11px', color: tickColor, fontWeight: 500 }}
           />
           <Bar
             dataKey="rainfall"
